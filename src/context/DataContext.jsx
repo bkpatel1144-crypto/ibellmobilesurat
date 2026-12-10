@@ -14,7 +14,7 @@ import { accessoryStock, accLines, cleanSerial, lineQty } from '../lib/accessori
 const COLLECTIONS = ['parties', 'devices', 'purchases', 'sales', 'returns', 'repairs', 'payments', 'expenses', 'banks', 'audits', 'team', 'accessories', 'stockAdjustments'];
 
 export const DEFAULT_SETTINGS = {
-  shopName: 'IBELL MOBILE',
+  shopName: 'MAA MOBILE',
   tagline: 'Mobile Sales & Service',
   address: '',
   phone: '',

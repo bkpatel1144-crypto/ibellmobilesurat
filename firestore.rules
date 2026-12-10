@@ -1,19 +1,19 @@
 rules_version = '2';
 
-// IBELL MOBILE - Firestore security rules (database: mobilebillingnew)
+// MAA MOBILE - Firestore security rules (project billing-93db6, database: newaccount)
 //
 // 1. OWNERS below can always sign in and do everything. Put the shop owner's login e-mail here.
 // 2. Staff are added by an owner inside the app (Settings → Team). Their role and the staff
 //    permissions (Settings → Team → Staff permissions) are checked here on every request,
 //    so a hidden button is never the only protection.
 //
-// Deploy after editing:  firebase deploy --only firestore
+// Publish: Firebase console (project billing-93db6) → Firestore → database "newaccount" → Rules → paste this file → Publish.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function owners() {
       return [
-        'jenish@gmail.com'
+        'PUT-MAA-OWNER-EMAIL-HERE' // ← the MAA owner's login e-mail (lower case)
         // , 'second.owner@example.com'
       ];
     }

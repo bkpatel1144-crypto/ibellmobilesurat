@@ -9,7 +9,7 @@ export default function Setup() {
           <Smartphone size={30} />
         </div>
         <h1 style={{ textAlign: 'center', marginBottom: 8 }}>Connect Firebase</h1>
-        <p className="muted" style={{ textAlign: 'center' }}>IBELL MOBILE needs a Firebase project before it can start.</p>
+        <p className="muted" style={{ textAlign: 'center' }}>MAA MOBILE needs a Firebase project before it can start.</p>
         <ol className="stack-sm" style={{ paddingLeft: 20, lineHeight: 1.6 }}>
           <li>Create a project at <b>console.firebase.google.com</b>.</li>
           <li>Enable <b>Authentication → Sign-in method → Email/Password</b>, then add your user under <b>Users</b>.</li>

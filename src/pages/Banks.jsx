@@ -220,7 +220,7 @@ function BankForm({ account, onClose }) {
             <Field label="UPI ID"><input className="input" value={f.upiId || ''} onChange={set('upiId')} /></Field>
           </div>
         )}
-        <Field label="Opening balance (₹)" hint="Balance before you started using IBELL MOBILE">
+        <Field label="Opening balance (₹)" hint="Balance before you started using MAA MOBILE">
           <input className="input num" type="number" step="0.01" value={f.openingBalance ?? ''} onChange={set('openingBalance')} />
         </Field>
         <div className="modal-foot" style={{ marginTop: 0 }}>

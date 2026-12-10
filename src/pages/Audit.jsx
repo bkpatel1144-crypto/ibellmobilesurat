@@ -223,7 +223,7 @@ function AuditSession({ id }) {
       return;
     }
     const hit = devices.find((d) => d.imei === c || d.imei2 === c || (d.sn && d.sn.toLowerCase() === n));
-    if (!hit) feedback('error', 'Not in system', `${c} - this phone was never purchased in IBELL`);
+    if (!hit) feedback('error', 'Not in system', `${c} - this phone was never purchased in MAA MOBILE`);
     else if (hit.status === 'sold') feedback('error', `Already sold · ${deviceName(hit)}`, `${hit.saleNo || ''} ${hit.saleDate ? `on ${fmtDate(hit.saleDate)}` : ''}`.trim());
     else if (hit.status === 'in_repair') feedback('error', `Marked at repair · ${deviceName(hit)}`, 'It is on the shelf but the app says it is at repair');
     else feedback('error', `Not in this audit · ${deviceName(hit)}`, 'Bought after the audit started');

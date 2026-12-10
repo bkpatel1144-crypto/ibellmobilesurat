@@ -1,11 +1,12 @@
 {
-  "name": "ibell-mobile",
+  "name": "maa-mobile",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:maa": "vite build --mode maa",
     "preview": "vite preview"
   },
   "dependencies": {

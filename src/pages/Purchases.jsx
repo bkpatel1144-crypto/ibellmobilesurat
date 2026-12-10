@@ -89,6 +89,19 @@ export default function Purchases() {
     foot: { date: 'Total', no: '', party: '', devices: `${tot.devices} items`, total: tot.total, paid: tot.paid, due: tot.due },
   });
 
+  // standard register: bill-wise + item-wise (every IMEI, where each phone is now), as filtered on screen
+  const register = async (kind) => {
+    const [{ buildRegister }, mod] = await Promise.all([import('../lib/registers'), import('../lib/export')]);
+    const reg = buildRegister('purchase', rows, { returns: data.returns, devices: data.devices });
+    const opts = {
+      settings,
+      period: `${range.from ? fmtDate(range.from) : 'Start'} to ${range.to ? fmtDate(range.to) : 'Today'}`,
+      filter: q.trim() ? `"${q.trim()}"` : '',
+      filename: `purchase-register-${range.from || 'all'}-${range.to || 'all'}`,
+    };
+    return kind === 'pdf' ? mod.registerPdf('purchase', reg, opts) : mod.registerExcel('purchase', reg, opts);
+  };
+
   const pg = usePaged(rows, {
     resetOn: [range, q],
     sort: [
@@ -121,7 +134,7 @@ export default function Purchases() {
           </div>
           <DateRange value={range} onChange={setRange} />
           <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
-            <ExportButtons build={exportSpec} small />
+            <ExportButtons build={exportSpec} onPdf={() => register('pdf')} onExcel={() => register('xlsx')} small />
           </div>
         </div>
         {rows.length ? (

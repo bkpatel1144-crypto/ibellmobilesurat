@@ -43,17 +43,24 @@ export function DateRange({ value, onChange }) {
   );
 }
 
-/** PDF + Excel buttons; build() returns the export spec (see lib/export.js) */
-export function ExportButtons({ build, small }) {
+/**
+ * PDF + Excel buttons; build() returns the export spec (see lib/export.js).
+ * onPdf / onExcel: a page's own exports instead (e.g. the sales / purchase register).
+ */
+export function ExportButtons({ build, small, onPdf, onExcel }) {
   const toast = useToast();
   const [busy, setBusy] = useState('');
   const run = async (kind) => {
     setBusy(kind);
     try {
-      const spec = build();
-      const mod = await import('../lib/export');
-      if (kind === 'pdf') await mod.exportTablePdf(spec);
-      else await mod.exportExcel(spec);
+      if (kind === 'pdf' && onPdf) await onPdf();
+      else if (kind !== 'pdf' && onExcel) await onExcel();
+      else {
+        const spec = build();
+        const mod = await import('../lib/export');
+        if (kind === 'pdf') await mod.exportTablePdf(spec);
+        else await mod.exportExcel(spec);
+      }
     } catch (e) {
       toast(e.message || 'Export failed', 'error');
     } finally {

@@ -1,4 +1,4 @@
-import { moneyPdf, plain, fmtDate, amountInWords, num } from './format';
+import { moneyPdf, plain, fmtDate, amountInWords, num, round2 } from './format';
 import { stateName } from './gst';
 import { accLines, lineQty } from './accessories';
 
@@ -541,4 +541,506 @@ export function purchaseVoucherPdf(p, settings, { output = 'save' } = {}) {
     ],
     filename: p.purchaseNo,
   });
+}
+
+/* ------------------------------------------------------------------ sales / purchase register */
+// Standard register exports (like Tally / Vyapar): a Summary, a bill-wise sheet and an item-wise
+// sheet with every phone's IMEI and every accessory. Built from lib/registers.js.
+
+const XL = {
+  ink: 'FF111827',
+  head: 'FF1F2937',
+  zebra: 'FFF5F6F8',
+  line: 'FFE2E5EA',
+  total: 'FFE5E7EB',
+  muted: 'FF6B7280',
+  status: {
+    Paid: ['FFDCFCE7', 'FF166534'],
+    Settled: ['FFDBEAFE', 'FF1E40AF'],
+    Due: ['FFFEF3C7', 'FF92400E'],
+    'Refund owed': ['FFFEE2E2', 'FF991B1B'],
+    'Supplier owes': ['FFFEE2E2', 'FF991B1B'],
+    'In stock': ['FFDCFCE7', 'FF166534'],
+    'At repair': ['FFFEF3C7', 'FF92400E'],
+  },
+};
+const XL_MONEY = '"₹"#,##0.00;[Red]-"₹"#,##0.00';
+// a date cell Excel can sort and filter (UTC, so Indian time never shifts it a day back)
+const xlDate = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+};
+const thin = (argb) => ({ style: 'thin', color: { argb } });
+
+/** Letterhead rows; returns the next free row number. */
+function xlLetterhead(ws, settings, title, sub, span) {
+  const merged = (text, font, fill, height) => {
+    const row = ws.addRow([text]);
+    ws.mergeCells(row.number, 1, row.number, span);
+    const c = row.getCell(1);
+    c.font = font;
+    c.alignment = { vertical: 'middle' };
+    if (fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
+    if (height) row.height = height;
+    return row;
+  };
+  merged(`  ${settings?.shopName || ''}`, { bold: true, size: 16, color: { argb: 'FFFFFFFF' } }, XL.ink, 30);
+  const addr = [settings?.address, settings?.phone && `Ph: ${settings.phone}`, settings?.gstin && `GSTIN: ${settings.gstin}`].filter(Boolean).join('   |   ');
+  if (addr) merged(`  ${addr}`, { size: 9, color: { argb: 'FFD1D5DB' } }, XL.ink, 18);
+  merged(title, { bold: true, size: 13, color: { argb: XL.ink } }, null, 24);
+  merged(sub, { size: 9, color: { argb: XL.muted } }, null, 16);
+  ws.addRow([]);
+  return ws.rowCount + 1;
+}
+
+/**
+ * A styled table. columns: [{ header, key, type: 'text'|'code'|'date'|'money'|'int'|'status'|'flag', width, sum }]
+ * Totals use SUBTOTAL(109) so they follow the Excel filter. Returns { headRow, lastRow }.
+ */
+function xlTable(ws, columns, rows, { totalLabel = 'TOTAL' } = {}) {
+  const head = ws.addRow(columns.map((c) => c.header));
+  head.height = 22;
+  head.eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.head } };
+    c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+    c.border = { top: thin(XL.head), bottom: thin(XL.head), left: thin('FF374151'), right: thin('FF374151') };
+  });
+  const first = head.number + 1;
+  rows.forEach((r, n) => {
+    const row = ws.addRow(
+      columns.map((c) => {
+        const v = r[c.key];
+        if (c.type === 'date') return xlDate(v);
+        if (c.type === 'money' || c.type === 'int') return v === '' || v === null || v === undefined ? null : num(v);
+        return v === null || v === undefined ? '' : String(v);
+      }),
+    );
+    columns.forEach((c, i) => {
+      const cell = row.getCell(i + 1);
+      cell.border = { bottom: thin(XL.line), left: thin(XL.line), right: thin(XL.line) };
+      cell.alignment = { vertical: 'middle', wrapText: c.type === 'text' };
+      if (n % 2) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.zebra } };
+      if (c.type === 'money') cell.numFmt = XL_MONEY;
+      if (c.type === 'int') cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      if (c.type === 'date') {
+        cell.numFmt = 'dd-mmm-yyyy';
+        cell.alignment = { horizontal: 'left', vertical: 'middle' };
+      }
+      if (c.type === 'code') {
+        cell.numFmt = '@'; // IMEI / serial stay text - never 3.5E+14
+        cell.font = { name: 'Consolas', size: 10 };
+      }
+      if (c.type === 'status') {
+        const key = Object.keys(XL.status).find((k) => String(r[c.key] || '').startsWith(k));
+        const [bg, fg] = XL.status[key] || [null, 'FF374151'];
+        if (bg) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };
+        cell.font = { bold: true, color: { argb: fg } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+      }
+      if (c.type === 'flag' && r[c.key]) cell.font = { bold: true, color: { argb: 'FF991B1B' } };
+    });
+  });
+  const last = ws.rowCount;
+  const tot = ws.addRow(columns.map(() => null));
+  tot.height = 22;
+  columns.forEach((c, i) => {
+    const cell = tot.getCell(i + 1);
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.total } };
+    cell.font = { bold: true, color: { argb: XL.ink } };
+    cell.border = { top: { style: 'medium', color: { argb: XL.ink } }, bottom: { style: 'medium', color: { argb: XL.ink } } };
+    cell.alignment = { vertical: 'middle', horizontal: c.type === 'int' ? 'center' : undefined };
+    if (i === 0) cell.value = `${totalLabel} (${rows.length})`;
+    else if (c.sum && rows.length) {
+      const L = ws.getColumn(i + 1).letter;
+      cell.value = { formula: `SUBTOTAL(109,${L}${first}:${L}${last})`, result: round2(rows.reduce((t, r) => t + num(r[c.key]), 0)) };
+      if (c.type === 'money') cell.numFmt = XL_MONEY;
+    }
+  });
+  columns.forEach((c, i) => {
+    let w = c.width || c.header.length + 2;
+    if (!c.width) for (const r of rows.slice(0, 400)) w = Math.max(w, String(r[c.key] ?? '').length + 2);
+    ws.getColumn(i + 1).width = Math.min(Math.max(w, c.type === 'money' ? 14 : 8), 46);
+  });
+  ws.views = [{ state: 'frozen', ySplit: head.number, xSplit: 0, activeCell: `A${first}` }];
+  ws.autoFilter = { from: { row: head.number, column: 1 }, to: { row: head.number, column: columns.length } };
+  ws.pageSetup = {
+    orientation: 'landscape',
+    paperSize: 9,
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    printTitlesRow: `${head.number}:${head.number}`,
+    margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
+  };
+  return { headRow: head.number, lastRow: last };
+}
+
+function registerColumns(kind, showProfit) {
+  const sale = kind === 'sale';
+  const bills = sale
+    ? [
+        { header: 'Date', key: 'date', type: 'date', width: 13 },
+        { header: 'Invoice No', key: 'no', type: 'text', width: 13 },
+        { header: 'Customer', key: 'party', type: 'text', width: 24 },
+        { header: 'Mobile', key: 'phone', type: 'code', width: 14 },
+        { header: 'GSTIN', key: 'gstin', type: 'code', width: 17 },
+        { header: 'Bill type', key: 'billType', type: 'text', width: 11 },
+        { header: 'Phones', key: 'phones', type: 'int', sum: true, width: 9 },
+        { header: 'Accessories', key: 'accPcs', type: 'int', sum: true, width: 12 },
+        { header: 'Subtotal', key: 'subtotal', type: 'money', sum: true },
+        { header: 'Discount', key: 'discount', type: 'money', sum: true },
+        { header: 'Taxable value', key: 'taxable', type: 'money', sum: true },
+        { header: 'CGST', key: 'cgst', type: 'money', sum: true },
+        { header: 'SGST', key: 'sgst', type: 'money', sum: true },
+        { header: 'IGST', key: 'igst', type: 'money', sum: true },
+        { header: 'Bill total', key: 'total', type: 'money', sum: true },
+        { header: 'Returned', key: 'returned', type: 'money', sum: true },
+        { header: 'Received', key: 'paid', type: 'money', sum: true },
+        { header: 'Due', key: 'due', type: 'money', sum: true },
+        { header: 'Mode', key: 'mode', type: 'text', width: 13 },
+        { header: 'Status', key: 'status', type: 'status', width: 13 },
+        ...(showProfit ? [{ header: 'Cost', key: 'cost', type: 'money', sum: true }, { header: 'Profit', key: 'profit', type: 'money', sum: true }] : []),
+      ]
+    : [
+        { header: 'Date', key: 'date', type: 'date', width: 13 },
+        { header: 'Purchase No', key: 'no', type: 'text', width: 13 },
+        { header: 'Supplier', key: 'party', type: 'text', width: 24 },
+        { header: 'Supplier bill', key: 'supplierBill', type: 'code', width: 14 },
+        { header: 'Phones', key: 'phones', type: 'int', sum: true, width: 9 },
+        { header: 'Accessories', key: 'accPcs', type: 'int', sum: true, width: 12 },
+        { header: 'Subtotal', key: 'subtotal', type: 'money', sum: true },
+        { header: 'Other charges', key: 'other', type: 'money', sum: true },
+        { header: 'Discount', key: 'discount', type: 'money', sum: true },
+        { header: 'Total', key: 'total', type: 'money', sum: true },
+        { header: 'Returned', key: 'returned', type: 'money', sum: true },
+        { header: 'Paid', key: 'paid', type: 'money', sum: true },
+        { header: 'Due', key: 'due', type: 'money', sum: true },
+        { header: 'Mode', key: 'mode', type: 'text', width: 13 },
+        { header: 'Status', key: 'status', type: 'status', width: 14 },
+      ];
+  const items = sale
+    ? [
+        { header: 'Date', key: 'date', type: 'date', width: 13 },
+        { header: 'Invoice No', key: 'no', type: 'text', width: 13 },
+        { header: 'Customer', key: 'party', type: 'text', width: 22 },
+        { header: 'Type', key: 'type', type: 'text', width: 11 },
+        { header: 'Item', key: 'item', type: 'text', width: 30 },
+        { header: 'Condition', key: 'condition', type: 'text', width: 10 },
+        { header: 'IMEI 1', key: 'imei1', type: 'code', width: 18 },
+        { header: 'IMEI 2', key: 'imei2', type: 'code', width: 18 },
+        { header: 'SN / Serial', key: 'sn', type: 'code', width: 16 },
+        { header: 'HSN', key: 'hsn', type: 'code', width: 9 },
+        { header: 'Qty', key: 'qty', type: 'int', sum: true, width: 7 },
+        { header: 'Rate', key: 'rate', type: 'money' },
+        { header: 'Taxable', key: 'taxable', type: 'money', sum: true },
+        { header: 'GST', key: 'gst', type: 'money', sum: true },
+        { header: 'Amount', key: 'amount', type: 'money', sum: true },
+        { header: 'Warranty', key: 'warranty', type: 'text', width: 14 },
+        { header: 'Returned on', key: 'returned', type: 'flag', width: 14 },
+        ...(showProfit ? [{ header: 'Cost', key: 'cost', type: 'money', sum: true }, { header: 'Profit', key: 'profit', type: 'money', sum: true }] : []),
+      ]
+    : [
+        { header: 'Date', key: 'date', type: 'date', width: 13 },
+        { header: 'Purchase No', key: 'no', type: 'text', width: 13 },
+        { header: 'Supplier', key: 'party', type: 'text', width: 22 },
+        { header: 'Type', key: 'type', type: 'text', width: 11 },
+        { header: 'Item', key: 'item', type: 'text', width: 30 },
+        { header: 'Condition', key: 'condition', type: 'text', width: 10 },
+        { header: 'IMEI 1', key: 'imei1', type: 'code', width: 18 },
+        { header: 'IMEI 2', key: 'imei2', type: 'code', width: 18 },
+        { header: 'SN / Serial', key: 'sn', type: 'code', width: 16 },
+        { header: 'Battery %', key: 'battery', type: 'int', width: 10 },
+        { header: 'Qty', key: 'qty', type: 'int', sum: true, width: 7 },
+        { header: 'Rate', key: 'rate', type: 'money' },
+        { header: 'Amount', key: 'amount', type: 'money', sum: true },
+        { header: 'Status now', key: 'now', type: 'status', width: 18 },
+        { header: 'Returned on', key: 'returned', type: 'flag', width: 14 },
+      ];
+  return { bills, items };
+}
+
+/** The summary lines shown on the Summary sheet and under the PDF table. */
+function registerSummary(kind, t, showProfit) {
+  if (kind === 'sale') {
+    return [
+      ['Bills', t.bills, 'int'],
+      ['Phones sold', t.phones, 'int'],
+      ['Accessory pieces sold', t.accPcs, 'int'],
+      ['Subtotal (before discount)', t.subtotal, 'money'],
+      ['Discount', t.discount, 'money'],
+      ['Taxable value', t.taxable, 'money'],
+      ['CGST', t.cgst, 'money'],
+      ['SGST', t.sgst, 'money'],
+      ['IGST', t.igst, 'money'],
+      ['Total GST', t.tax, 'money'],
+      ['Bill total', t.total, 'money', true],
+      ['Returns (credit notes)', t.returned, 'money'],
+      ['Net sales', round2(t.total - t.returned), 'money', true],
+      ['Received', t.paid, 'money'],
+      ['Due from customers', t.due, 'money', true],
+      ...(t.owedBack ? [['Refund owed to customers', t.owedBack, 'money']] : []),
+      ...(showProfit ? [['Cost of goods sold', t.cost, 'money'], ['Gross profit', t.profit, 'money', true]] : []),
+    ];
+  }
+  return [
+    ['Purchases', t.bills, 'int'],
+    ['Phones bought', t.phones, 'int'],
+    ['Accessory pieces bought', t.accPcs, 'int'],
+    ['Subtotal', t.subtotal, 'money'],
+    ['Other charges', t.other, 'money'],
+    ['Discount', t.discount, 'money'],
+    ['Purchase total', t.total, 'money', true],
+    ['Returns (debit notes)', t.returned, 'money'],
+    ['Net purchases', round2(t.total - t.returned), 'money', true],
+    ['Paid', t.paid, 'money'],
+    ['Due to suppliers', t.due, 'money', true],
+    ...(t.owedBack ? [['Suppliers owe you', t.owedBack, 'money']] : []),
+  ];
+}
+
+const registerTitle = (kind) => (kind === 'sale' ? 'Sales Register' : 'Purchase Register');
+
+/**
+ * Excel register: Summary · Bills · Items, colour-coded, filters on, frozen headers, live totals.
+ *   reg: buildRegister(...) · opts: { settings, period, filter, showProfit, filename }
+ */
+export async function registerExcel(kind, reg, { settings, period = '', filter = '', showProfit = false, filename }) {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  wb.creator = settings?.shopName || '';
+  wb.created = new Date();
+  const title = registerTitle(kind);
+  const sub = [`Period: ${period}`, filter && `Filter: ${filter}`, `Generated ${new Date().toLocaleString('en-IN')}`].filter(Boolean).join('   ·   ');
+  const cols = registerColumns(kind, showProfit);
+
+  // Summary
+  const ws = wb.addWorksheet('Summary', { properties: { tabColor: { argb: XL.ink } } });
+  ws.getColumn(1).width = 34;
+  ws.getColumn(2).width = 20;
+  ws.getColumn(3).width = 4;
+  ws.getColumn(4).width = 18;
+  ws.getColumn(5).width = 10;
+  ws.getColumn(6).width = 18;
+  xlLetterhead(ws, settings, title, sub, 6);
+  const sh = ws.addRow(['Summary', 'Amount']);
+  sh.eachCell((c) => {
+    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.head } };
+  });
+  registerSummary(kind, reg.totals, showProfit).forEach(([k, v, type, strong], n) => {
+    const r = ws.addRow([k, v]);
+    const a = r.getCell(1);
+    const b = r.getCell(2);
+    [a, b].forEach((c) => {
+      c.border = { bottom: thin(XL.line) };
+      if (n % 2) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.zebra } };
+      if (strong) {
+        c.font = { bold: true };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.total } };
+      }
+    });
+    if (type === 'money') b.numFmt = XL_MONEY;
+    else b.alignment = { horizontal: 'right' };
+  });
+  if (kind === 'sale' && reg.modes.length) {
+    ws.addRow([]);
+    const mh = ws.addRow(['Payment mode', 'Bills', null, 'Amount']);
+    [1, 2, 4].forEach((i) => {
+      const c = mh.getCell(i);
+      c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.head } };
+    });
+    for (const m of reg.modes) {
+      const r = ws.addRow([m.mode, m.bills, null, m.amount]);
+      r.getCell(2).alignment = { horizontal: 'right' };
+      r.getCell(4).numFmt = XL_MONEY;
+    }
+  }
+  ws.views = [{ showGridLines: false }];
+
+  // Bills
+  const wsB = wb.addWorksheet('Bills', { properties: { tabColor: { argb: 'FF2563EB' } } });
+  xlLetterhead(wsB, settings, `${title} - bill-wise`, sub, Math.min(cols.bills.length, 12));
+  xlTable(wsB, cols.bills, reg.bills.map((b) => ({ ...b, billType: b.gstBill ? 'GST invoice' : 'Non-GST' })), { totalLabel: 'TOTAL BILLS' });
+
+  // Items
+  const wsI = wb.addWorksheet('Items', { properties: { tabColor: { argb: 'FF16A34A' } } });
+  xlLetterhead(wsI, settings, `${title} - item-wise (every phone and accessory)`, sub, Math.min(cols.items.length, 12));
+  xlTable(wsI, cols.items, reg.lines, { totalLabel: 'TOTAL ITEMS' });
+
+  const buf = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${filename}.xlsx`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+/**
+ * PDF register (landscape): summary boxes, then each bill once with all its phones (IMEI) and
+ * accessories underneath, bill total / paid / due / status, grand totals and the tax summary.
+ */
+export async function registerPdf(kind, reg, { settings, period = '', filter = '', showProfit = false, filename, output = 'save' }) {
+  const { jsPDF, autoTable } = await loadPdf();
+  const sale = kind === 'sale';
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const W = doc.internal.pageSize.getWidth();
+  const M = 14;
+  const t = reg.totals;
+  let y = drawHeader(doc, settings, registerTitle(kind), [`Period: ${period}`, ...(filter ? [`Filter: ${filter}`] : [])]);
+
+  // summary boxes
+  const boxes = sale
+    ? [
+        ['Bills', String(t.bills)],
+        ['Phones', String(t.phones)],
+        ['Accessories', String(t.accPcs)],
+        ['Bill total', `Rs. ${plain(t.total)}`],
+        ['Received', `Rs. ${plain(t.paid)}`],
+        ['Due', `Rs. ${plain(t.due)}`],
+        ...(showProfit ? [['Gross profit', `Rs. ${plain(t.profit)}`]] : [['Total GST', `Rs. ${plain(t.tax)}`]]),
+      ]
+    : [
+        ['Purchases', String(t.bills)],
+        ['Phones', String(t.phones)],
+        ['Accessories', String(t.accPcs)],
+        ['Total', `Rs. ${plain(t.total)}`],
+        ['Returned', `Rs. ${plain(t.returned)}`],
+        ['Paid', `Rs. ${plain(t.paid)}`],
+        ['Due', `Rs. ${plain(t.due)}`],
+      ];
+  const gap = 3;
+  const bw = (W - 2 * M - gap * (boxes.length - 1)) / boxes.length;
+  boxes.forEach(([label, value], i) => {
+    const x = M + i * (bw + gap);
+    const dark = i === 3;
+    doc.setDrawColor(210);
+    doc.setFillColor(...(dark ? [17, 24, 39] : [246, 247, 249]));
+    doc.roundedRect(x, y, bw, 15, 2, 2, 'FD');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...(dark ? [209, 213, 219] : [107, 114, 128]));
+    doc.setFont('helvetica', 'normal');
+    doc.text(label.toUpperCase(), x + 3, y + 5);
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...(dark ? [255, 255, 255] : [17, 24, 39]));
+    doc.text(value, x + 3, y + 11.5);
+  });
+  doc.setTextColor(0);
+  y += 21;
+
+  // one block per bill: bill cells span all of its item rows
+  const STATUS = { Paid: [22, 101, 52], Settled: [30, 64, 175], Due: [146, 64, 14], 'Refund owed': [153, 27, 27], 'Supplier owes': [153, 27, 27] };
+  const head = sale
+    ? ['Date', 'Invoice', 'Customer', 'Item', 'IMEI / Serial', 'Qty', 'Rate', 'Amount', 'Bill total', 'Received', 'Due', 'Status']
+    : ['Date', 'Purchase', 'Supplier', 'Item', 'IMEI / Serial', 'Qty', 'Rate', 'Amount', 'Now', 'Total', 'Paid', 'Due', 'Status'];
+  const body = [];
+  reg.bills.forEach((b, gi) => {
+    const fill = gi % 2 ? [246, 247, 249] : [255, 255, 255];
+    const lines = b.lines.length ? b.lines : [{ item: '-', imei1: '', imei2: '', sn: '', qty: '', rate: '', amount: '' }];
+    const n = lines.length;
+    const span = (content, extra = {}) => ({ content, rowSpan: n, styles: { valign: 'middle', fillColor: fill, ...extra } });
+    lines.forEach((l, li) => {
+      const id = [l.imei1, l.imei2, l.type === 'Phone' && l.sn ? `SN ${l.sn}` : l.type === 'Accessory' ? l.sn : ''].filter(Boolean).join('\n');
+      const itemText = [l.item, l.type === 'Phone' && l.condition, l.returned && `Returned: ${l.returned}`].filter(Boolean).join('\n');
+      const cell = (content, extra = {}) => ({ content, styles: { fillColor: fill, ...extra } });
+      const lineCells = [
+        cell(itemText, l.returned ? { textColor: [153, 27, 27] } : {}),
+        cell(id, { font: 'courier', fontSize: 7.2 }),
+        cell(l.qty === '' ? '' : String(l.qty), { halign: 'center' }),
+        cell(l.rate === '' ? '' : plain(l.rate), { halign: 'right' }),
+        cell(l.amount === '' ? '' : plain(l.amount), { halign: 'right' }),
+        ...(sale ? [] : [cell(l.now || '', { fontSize: 7 })]),
+      ];
+      if (li === 0) {
+        body.push([
+          span(fmtDate(b.date)),
+          span(b.no, { fontStyle: 'bold' }),
+          span([b.party, b.phone, b.supplierBill && `Bill ${b.supplierBill}`].filter(Boolean).join('\n')),
+          ...lineCells,
+          span(plain(b.total), { halign: 'right', fontStyle: 'bold' }),
+          span(plain(b.paid), { halign: 'right' }),
+          span(plain(Math.max(0, b.due)), { halign: 'right', textColor: b.due > 0.004 ? [146, 64, 14] : [20, 20, 20] }),
+          span(b.status, { halign: 'center', fontStyle: 'bold', textColor: STATUS[b.status] || [20, 20, 20] }),
+        ]);
+      } else body.push(lineCells);
+    });
+  });
+
+  const footLabel = { content: `TOTAL  ·  ${t.bills} bills  ·  ${t.phones} phones  ·  ${t.accPcs} accessories`, colSpan: 7 };
+  const foot = sale
+    ? [[footLabel, plain(t.lineAmount), plain(t.total), plain(t.paid), plain(t.due), '']]
+    : [[footLabel, plain(t.lineAmount), '', plain(t.total), plain(t.paid), plain(t.due), '']];
+  const colStyles = sale
+    ? { 0: { cellWidth: 19 }, 1: { cellWidth: 20 }, 2: { cellWidth: 30 }, 3: { cellWidth: 46 }, 4: { cellWidth: 34 }, 5: { cellWidth: 9 }, 6: { cellWidth: 18 }, 7: { cellWidth: 19 }, 8: { cellWidth: 20 }, 9: { cellWidth: 19 }, 10: { cellWidth: 17 }, 11: { cellWidth: 18 } }
+    : { 0: { cellWidth: 18 }, 1: { cellWidth: 19 }, 2: { cellWidth: 27 }, 3: { cellWidth: 40 }, 4: { cellWidth: 32 }, 5: { cellWidth: 8 }, 6: { cellWidth: 17 }, 7: { cellWidth: 18 }, 8: { cellWidth: 21 }, 9: { cellWidth: 19 }, 10: { cellWidth: 17 }, 11: { cellWidth: 16 }, 12: { cellWidth: 17 } };
+  autoTable(doc, {
+    ...tableTheme,
+    alternateRowStyles: undefined,
+    styles: { ...tableTheme.styles, fontSize: 7.6, cellPadding: 1.8, overflow: 'linebreak' },
+    headStyles: { ...tableTheme.headStyles, fillColor: [31, 41, 55], halign: 'center', fontSize: 7.8 },
+    footStyles: { fillColor: [229, 231, 235], textColor: [17, 24, 39], fontStyle: 'bold', halign: 'right' },
+    startY: y,
+    head: [head],
+    body,
+    foot,
+    showFoot: 'lastPage',
+    showHead: 'everyPage',
+    columnStyles: colStyles,
+    rowPageBreak: 'avoid',
+  });
+
+  // totals + tax summary, and (sales) payment modes
+  let sy = doc.lastAutoTable.finalY + 8;
+  const H = doc.internal.pageSize.getHeight();
+  const lines = registerSummary(kind, t, showProfit).filter(([, , type]) => type === 'money');
+  const step = 4.6;
+  // a long summary goes in two columns side by side (tax breakdown | totals), so it fits under the table
+  const half = Math.ceil(lines.length / 2);
+  const groups = lines.length > 9 ? [lines.slice(0, half), lines.slice(half)] : [lines];
+  const colW = 84;
+  if (sy + Math.max(...groups.map((g) => g.length)) * step + 12 > H - 14) {
+    doc.addPage();
+    sy = 20;
+  }
+  groups.forEach((group, gi) => {
+    const x0 = W - M - colW - (groups.length - 1 - gi) * (colW + 8);
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'bold');
+    doc.text(gi === 0 && groups.length > 1 ? 'Amounts & GST' : 'Totals', x0, sy);
+    doc.setFontSize(9);
+    let ty = sy + 5;
+    for (const [k, v, , strong] of group) {
+      doc.setFont('helvetica', strong ? 'bold' : 'normal');
+      doc.text(k, x0, ty);
+      doc.text(`Rs. ${plain(v)}`, x0 + colW, ty, { align: 'right' });
+      if (strong) {
+        doc.setDrawColor(200);
+        doc.line(x0, ty + 1.5, x0 + colW, ty + 1.5);
+      }
+      ty += step;
+    }
+  });
+  sy += 5;
+  if (sale && reg.modes.length) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text('By payment mode', M, sy - 5);
+    autoTable(doc, {
+      ...tableTheme,
+      startY: sy - 2,
+      margin: { left: M },
+      tableWidth: 84,
+      styles: { ...tableTheme.styles, fontSize: 8.5 },
+      headStyles: { ...tableTheme.headStyles, fillColor: [31, 41, 55] },
+      head: [['Mode', 'Bills', 'Amount']],
+      body: reg.modes.map((m) => [m.mode, String(m.bills), plain(m.amount)]),
+      columnStyles: { 1: { halign: 'center' }, 2: { halign: 'right' } },
+    });
+  }
+
+  drawFooter(doc, settings);
+  return finish(doc, filename, output);
 }

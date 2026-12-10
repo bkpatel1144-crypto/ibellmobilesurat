@@ -109,6 +109,20 @@ export default function Sales() {
     foot: { date: 'Total', devices: `${tot.devices} items`, total: tot.total, received: tot.received, due: tot.due, returned: tot.returned, profit: tot.profit },
   });
 
+  // standard register: bill-wise + item-wise (every IMEI), as filtered on screen
+  const register = async (kind) => {
+    const [{ buildRegister }, mod] = await Promise.all([import('../lib/registers'), import('../lib/export')]);
+    const reg = buildRegister('sale', rows, { returns: data.returns, devices: data.devices });
+    const opts = {
+      settings,
+      period: `${range.from ? fmtDate(range.from) : 'Start'} to ${range.to ? fmtDate(range.to) : 'Today'}`,
+      filter: [status !== 'all' && filters.find((f) => f.value === status)?.label, q.trim() && `"${q.trim()}"`].filter(Boolean).join(' · '),
+      showProfit,
+      filename: `sales-register-${range.from || 'all'}-${range.to || 'all'}`,
+    };
+    return kind === 'pdf' ? mod.registerPdf('sale', reg, opts) : mod.registerExcel('sale', reg, opts);
+  };
+
   const remove = async (x) => {
     const ok = await confirm({
       title: `Delete ${x.invoiceNo}?`,
@@ -153,7 +167,7 @@ export default function Sales() {
           <DateRange value={range} onChange={setRange} />
           <Segmented label="Payment status" value={status} onChange={setStatus} options={filters} />
           <div className="row" style={{ marginLeft: 'auto', gap: 8 }}>
-            <ExportButtons build={exportSpec} small />
+            <ExportButtons build={exportSpec} onPdf={() => register('pdf')} onExcel={() => register('xlsx')} small />
           </div>
         </div>
         {rows.length ? (

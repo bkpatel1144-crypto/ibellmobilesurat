@@ -101,17 +101,19 @@ ${noindex ? '<meta name="robots" content="noindex">' : `<meta name="robots" cont
 <meta property="og:type" content="${type}">
 <meta property="og:site_name" content="${NAME}">
 <meta property="og:locale" content="${lang.replace('-', '_')}">
-<meta property="og:image:alt" content="${NAME} dashboard for mobile shops">
+<meta property="og:image:alt" content="${NAME}: smart billing and IMEI stock software for mobile shops">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${url(p)}">
-<meta property="og:image" content="${SITE}/assets/og.png">
+<meta property="og:image" content="${SITE}/assets/og-cover.jpg">
+<meta property="og:image:secure_url" content="${SITE}/assets/og-cover.jpg">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${esc(title)}">
 <meta name="twitter:description" content="${esc(description)}">
-<meta name="twitter:image" content="${SITE}/assets/og.png">
+<meta name="twitter:image" content="${SITE}/assets/og-cover.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -201,7 +203,7 @@ function write(p, html, { priority = '0.7', sitemap = true, alternates = null } 
 // ---------------------------------------------------------------- shared blocks
 const ORG = {
   '@type': 'Organization', '@id': `${SITE}/#org`, name: NAME, alternateName: ['Mobile Shop Bill', 'MobileShopBill.com'], url: `${SITE}/`,
-  logo: { '@type': 'ImageObject', url: `${SITE}/brand/icon-512.png`, width: 512, height: 512 }, image: `${SITE}/assets/og.png`, email: CONFIG.email,
+  logo: { '@type': 'ImageObject', url: `${SITE}/brand/icon-512.png`, width: 512, height: 512 }, image: `${SITE}/assets/og-cover.jpg`, email: CONFIG.email,
   description: 'Billing, IMEI stock and accounts software for mobile phone, accessories, repair, laptop and electronics shops.',
   areaServed: { '@type': 'Country', name: 'India' }, foundingDate: '2026', knowsAbout: KNOWS_ABOUT, slogan: 'Billing & IMEI stock software made for mobile shops',
   contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: CONFIG.email, availableLanguage: ['English', 'Hindi', 'Gujarati'], areaServed: 'IN' },
@@ -493,7 +495,7 @@ ${band()}
       datePublished: CONFIG.launched, dateModified: CONFIG.updated, wordCount: words(body), isAccessibleForFree: true,
       author: { '@type': 'Organization', '@id': `${SITE}/#org`, name: NAME, url: `${SITE}/` }, publisher: { '@id': `${SITE}/#org` },
       mainEntityOfPage: { '@id': `${url(p)}#page` }, isPartOf: { '@id': `${url('/guides')}#page` },
-      image: [{ '@type': 'ImageObject', url: `${SITE}/assets/og.png`, width: 1200, height: 630 }, { '@type': 'ImageObject', url: `${SITE}/assets/shots/dashboard.webp`, width: 1600, height: 1000 }],
+      image: [{ '@type': 'ImageObject', url: `${SITE}/assets/og-cover.jpg`, width: 1200, height: 630 }, { '@type': 'ImageObject', url: `${SITE}/assets/shots/dashboard.webp`, width: 1600, height: 1000 }],
       ...(KEYWORDS[p] ? { keywords: KEYWORDS[p].join(', '), about: KEYWORDS[p].slice(0, 2).map((name) => ({ '@type': 'Thing', name })) } : {}),
       mentions: [{ '@id': `${SITE}/#app` }, ...(GUIDE_LINKS[g.slug] || []).map((sl) => ({ '@type': 'WebPage', name: F[sl].menu, url: url(`/${sl}`) }))],
     };

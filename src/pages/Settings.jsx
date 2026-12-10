@@ -395,7 +395,7 @@ export default function Settings() {
                   <button type="button" className="btn" onClick={() => setChangingKey(true)}><KeyRound size={16} /> Change passkey</button>
                 </Section>
               )}
-              <Section title="Sign out" desc="Sign out of IBELL MOBILE on this device.">
+              <Section title="Sign out" desc="Sign out of MobileShopBill on this device.">
                 <button type="button" className="btn btn-danger" onClick={logout}><LogOut size={16} /> Sign out</button>
               </Section>
             </div>
@@ -1111,7 +1111,7 @@ function DataTab() {
             : v && typeof v === 'object'
               ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plainify(x)]))
               : v;
-      const out = { app: 'IBELL MOBILE', exportedAt: new Date().toISOString(), settings: plainify(settings), collections: {} };
+      const out = { app: 'MobileShopBill', exportedAt: new Date().toISOString(), settings: plainify(settings), collections: {} };
       for (const [k] of DATA_SETS) out.collections[k] = plainify(raw[k] || []);
       if (images) {
         const snap = await getDocs(collection(db, 'attachments'));
@@ -1120,7 +1120,7 @@ function DataTab() {
       const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `ibell-backup-${today()}.json`;
+      a.download = `mobileshopbill-backup-${today()}.json`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       toast('Backup downloaded');

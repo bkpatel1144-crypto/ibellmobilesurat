@@ -53,7 +53,7 @@ export default function Login() {
         <div className="auth-logo">
           <Smartphone size={30} />
         </div>
-        <h1 style={{ textAlign: 'center', letterSpacing: '0.08em', fontSize: 24 }}>IBELL MOBILE</h1>
+        <h1 style={{ textAlign: 'center', letterSpacing: '0.08em', fontSize: 24 }}>MobileShopBill</h1>
         <p className="muted" style={{ textAlign: 'center', margin: '4px 0 24px' }}>Sign in to manage your shop</p>
         <div className="stack">
           <label className="field">

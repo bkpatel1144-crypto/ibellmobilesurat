@@ -2,7 +2,7 @@ import { moneyPdf, plain, fmtDate, amountInWords, num, round2 } from './format';
 import { stateName } from './gst';
 import { accLines, lineQty } from './accessories';
 
-const SHOP_DEFAULT = 'IBELL MOBILE';
+const SHOP_DEFAULT = 'My Mobile Shop';
 
 const blank = (v) => v === '' || v === null || v === undefined;
 

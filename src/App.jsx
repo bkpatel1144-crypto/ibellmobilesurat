@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { isConfigured } from './firebase';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -10,6 +10,10 @@ import Guard from './components/Guard';
 import { SkeletonPage } from './components/ui';
 import Login from './pages/Login';
 import Setup from './pages/Setup';
+import ShopGate from './pages/Onboarding';
+import { CookieConsent, SessionGuard, RouteTracker, LocationAsk, InstallPrompt } from './components/SaasExtras';
+
+const SuperAdmin = lazy(() => import('./pages/SuperAdmin'));
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Sales = lazy(() => import('./pages/Sales'));
@@ -48,7 +52,30 @@ function Gate() {
   }
   if (!user) return <Login />;
   return (
-    <DataProvider>
+    <SessionGuard>
+      <RouteTracker />
+      <SignedIn />
+    </SessionGuard>
+  );
+}
+
+/** The app once signed in (and not blocked): the super admin page, or the person's shop. */
+function SignedIn() {
+  const [locDone, setLocDone] = useState(false);
+  // super admin: all shops (outside any one shop's data)
+  if (window.location.pathname.replace(/\/+$/, '').endsWith('/app/admin')) {
+    return (
+      <Suspense fallback={<SkeletonPage />}>
+        <SuperAdmin />
+      </Suspense>
+    );
+  }
+  return (
+    <ShopGate adminLink="/app/admin">
+      {(shopId) => (
+    <DataProvider key={shopId}>
+      <LocationAsk shopId={shopId} onDone={() => setLocDone(true)} />
+      <InstallPrompt ready={locDone} />
       <Suspense fallback={<SkeletonPage />}>
         <Routes>
           <Route element={<Layout />}>
@@ -86,17 +113,20 @@ function Gate() {
         </Routes>
       </Suspense>
     </DataProvider>
+      )}
+    </ShopGate>
   );
 }
 
 export default function App() {
   if (!isConfigured) return <Setup />;
   return (
-    <BrowserRouter>
+    <BrowserRouter basename="/app">
       <ToastProvider>
         <AuthProvider>
           <PrefsProvider>
             <Gate />
+            <CookieConsent />
           </PrefsProvider>
         </AuthProvider>
       </ToastProvider>

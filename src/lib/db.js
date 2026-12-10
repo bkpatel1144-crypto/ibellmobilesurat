@@ -17,12 +17,13 @@ import { num, round2, cleanImei, deviceName, today } from './format';
 import { billTotals, splitGst, spreadLines } from './gst';
 import { returnTotals } from './returns';
 import { accLines, cleanSerial, lineQty, lineCost, accReturned, categoryHsn, billCountText } from './accessories';
+import { shopDoc, shopCol, shopId } from './tenant';
 
 export const CASH_ACCOUNT = 'cash';
 
-const newRef = (coll) => doc(collection(db, coll));
+const newRef = (coll) => doc(shopCol(coll));
 // who did it - saved on every record (standard audit trail)
-const who = () => auth?.currentUser?.email || '';
+const who = () => auth?.currentUser?.email || auth?.currentUser?.phoneNumber || '';
 const stamp = () => ({ createdAt: serverTimestamp(), createdBy: who(), updatedAt: serverTimestamp(), updatedBy: who() });
 
 /* ------------------------------------------------------------------ numbering */
@@ -30,7 +31,7 @@ const stamp = () => ({ createdAt: serverTimestamp(), createdBy: who(), updatedAt
 /** Allocates the next document number from settings/counters; falls back to the
  *  highest number already on this device when offline (transactions need the server). */
 async function nextNumber(kind, prefix, existing = []) {
-  const ref = doc(db, 'settings', 'counters');
+  const ref = shopDoc('settings', 'counters');
   let n;
   try {
     n = await runTransaction(db, async (tx) => {
@@ -53,7 +54,7 @@ export async function allocateSerials(count, settings, devices = []) {
   if (!count) return [];
   const prefix = settings?.snPrefix ?? 'G-';
   const localMax = maxNumber(devices.map((d) => d.sn), prefix);
-  const ref = doc(db, 'settings', 'shop');
+  const ref = shopDoc('settings', 'shop');
   let start;
   try {
     start = await runTransaction(db, async (tx) => {
@@ -77,7 +78,7 @@ export async function ensureSerials(list, settings, allDevices) {
   const given = new Map();
   missing.forEach((d, i) => {
     given.set(d.id, sns[i]);
-    batch.update(doc(db, 'devices', d.id), { sn: sns[i], updatedAt: serverTimestamp(), updatedBy: who() });
+    batch.update(shopDoc('devices', d.id), { sn: sns[i], updatedAt: serverTimestamp(), updatedBy: who() });
   });
   await batch.commit();
   return list.map((d) => (given.has(d.id) ? { ...d, sn: given.get(d.id) } : d));
@@ -112,7 +113,7 @@ export async function saveAttachments(files = []) {
   return ids;
 }
 
-export const deleteAttachment = (id) => deleteDoc(doc(db, 'attachments', id));
+export const deleteAttachment = (id) => deleteDoc(shopDoc('attachments', id));
 
 /* ------------------------------------------------------------------ payments helper */
 
@@ -271,7 +272,7 @@ export async function saveAccessory(a, { accessories, settings, accStock }) {
     openingDate: a.openingDate || today(),
   };
   if (a.id) {
-    await updateDoc(doc(db, 'accessories', a.id), { ...data, updatedAt: serverTimestamp(), updatedBy: who() });
+    await updateDoc(shopDoc('accessories', a.id), { ...data, updatedAt: serverTimestamp(), updatedBy: who() });
     logActivity({ action: 'update', entity: 'accessory', refId: a.id, refNo: code, note: name });
     return { id: a.id, code };
   }
@@ -286,7 +287,7 @@ export async function deleteAccessory(a, raw) {
   const onBill = [...raw.purchases, ...raw.sales, ...raw.returns].find((d) => accLines(d).some((l) => l.accessoryId === a.id));
   if (onBill) throw new Error(`${accName(a)} is on ${onBill.purchaseNo || onBill.invoiceNo || onBill.returnNo} - it can't be deleted.`);
   if (raw.stockAdjustments.some((x) => x.accessoryId === a.id)) throw new Error(`${accName(a)} has stock adjustments - delete those first.`);
-  await deleteDoc(doc(db, 'accessories', a.id));
+  await deleteDoc(shopDoc('accessories', a.id));
   logActivity({ action: 'delete', entity: 'accessory', refId: a.id, refNo: a.code || '', note: accName(a) });
 }
 
@@ -339,7 +340,7 @@ export async function deleteAdjustment(adj, { accStock }) {
     for (const s of adj.serials || []) if (live.has(cleanSerial(s))) throw new Error(`Serial ${s} is in stock again - this adjustment can’t be removed.`);
   }
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'stockAdjustments', adj.id));
+  batch.delete(shopDoc('stockAdjustments', adj.id));
   logActivity({ action: 'delete', entity: 'adjustment', refId: adj.accessoryId, refNo: '', amount: adj.value ?? null, note: `${adj.name} · ${n > 0 ? '+' : ''}${n} · ${adj.reason || ''}` }, batch);
   await batch.commit();
 }
@@ -501,12 +502,12 @@ export async function deletePurchase(purchase, { devices, repairs, payments, ret
     throw new Error('Cannot delete: phones from this purchase were returned to the supplier. Delete that debit note first.');
   }
   const batch = writeBatch(db);
-  ids.forEach((id) => batch.delete(doc(db, 'devices', id)));
-  repairs.filter((r) => ids.has(r.deviceId)).forEach((r) => batch.delete(doc(db, 'repairs', r.id)));
+  ids.forEach((id) => batch.delete(shopDoc('devices', id)));
+  repairs.filter((r) => ids.has(r.deviceId)).forEach((r) => batch.delete(shopDoc('repairs', r.id)));
   payments
     .filter((p) => p.refType === 'purchase' && p.refId === purchase.id)
-    .forEach((p) => batch.delete(doc(db, 'payments', p.id)));
-  batch.delete(doc(db, 'purchases', purchase.id));
+    .forEach((p) => batch.delete(shopDoc('payments', p.id)));
+  batch.delete(shopDoc('purchases', purchase.id));
   logActivity(
     { action: 'delete', entity: 'purchase', refId: purchase.id, refNo: purchase.purchaseNo, amount: purchase.total, note: `${purchase.partyName} · ${billCountText(purchase)}`, deviceIds: [...ids] },
     batch,
@@ -522,7 +523,7 @@ function resyncSaleCosts(batch, sales, costs /* Map deviceId → new total cost 
     const items = s.items.map((i) => (costs.has(i.deviceId) ? { ...i, cost: round2(costs.get(i.deviceId)) } : i));
     const cost = round2(items.reduce((t, i) => t + num(i.cost), 0));
     const taxable = s.taxable ?? round2(num(s.total) - num(s.tax));
-    batch.update(doc(db, 'sales', s.id), { items, cost, profit: round2(taxable - cost), updatedAt: serverTimestamp(), updatedBy: who() });
+    batch.update(shopDoc('sales', s.id), { items, cost, profit: round2(taxable - cost), updatedAt: serverTimestamp(), updatedBy: who() });
   }
 }
 
@@ -585,7 +586,7 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
     if (deviceId) {
       const d = devMap.get(deviceId);
       sn = d?.sn || '';
-      batch.update(doc(db, 'devices', deviceId), { ...fields, updatedAt: serverTimestamp(), updatedBy: who() });
+      batch.update(shopDoc('devices', deviceId), { ...fields, updatedAt: serverTimestamp(), updatedBy: who() });
       if (d?.status === 'sold' && round2(d.purchasePrice) !== fields.purchasePrice) costs.set(deviceId, fields.purchasePrice + num(d.repairCost));
     } else {
       const dRef = newRef('devices');
@@ -630,14 +631,14 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
   }
 
   for (const line of removed) {
-    batch.delete(doc(db, 'devices', line.deviceId));
-    repairs.filter((r) => r.deviceId === line.deviceId).forEach((r) => batch.delete(doc(db, 'repairs', r.id)));
+    batch.delete(shopDoc('devices', line.deviceId));
+    repairs.filter((r) => r.deviceId === line.deviceId).forEach((r) => batch.delete(shopDoc('repairs', r.id)));
   }
 
   const all = [...lines, ...kept];
   const subtotal = round2(all.reduce((s, l) => s + num(l.price), 0) + acc.reduce((s, l) => s + l.amount, 0));
   const total = round2(subtotal + num(form.otherCharges) - num(form.discount));
-  batch.update(doc(db, 'purchases', purchase.id), {
+  batch.update(shopDoc('purchases', purchase.id), {
     supplierBillNo: (form.billNo || '').trim(),
     date: form.date,
     partyId: form.partyId,
@@ -655,7 +656,7 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
   if (form.partyId !== purchase.partyId) {
     payments
       .filter((p) => p.refType === 'purchase' && p.refId === purchase.id)
-      .forEach((p) => batch.update(doc(db, 'payments', p.id), { partyId: form.partyId, partyName: form.partyName }));
+      .forEach((p) => batch.update(shopDoc('payments', p.id), { partyId: form.partyId, partyName: form.partyName }));
   }
   resyncSaleCosts(batch, sales, costs);
   logActivity(
@@ -730,15 +731,15 @@ export async function deleteDevice(device, purchase, repairs) {
   const line = purchase.items.find((i) => i.deviceId === device.id);
   const price = num(line?.price);
   const batch = writeBatch(db);
-  batch.update(doc(db, 'purchases', purchase.id), {
+  batch.update(shopDoc('purchases', purchase.id), {
     items: purchase.items.filter((i) => i.deviceId !== device.id),
     subtotal: round2(num(purchase.subtotal) - price),
     total: round2(num(purchase.total) - price),
     updatedAt: serverTimestamp(),
     updatedBy: who(),
   });
-  batch.delete(doc(db, 'devices', device.id));
-  repairs.filter((r) => r.deviceId === device.id).forEach((r) => batch.delete(doc(db, 'repairs', r.id)));
+  batch.delete(shopDoc('devices', device.id));
+  repairs.filter((r) => r.deviceId === device.id).forEach((r) => batch.delete(shopDoc('repairs', r.id)));
   logActivity(
     { action: 'delete', entity: 'device', refId: device.id, refNo: device.imei, amount: price, note: `${deviceName(device)} removed from ${purchase.purchaseNo}`, deviceIds: [device.id] },
     batch,
@@ -885,7 +886,7 @@ export async function createSale(form, { settings, sales, devices, accessories =
   batch.set(sRef, { ...saleData, ...stamp() });
 
   for (const it of items) {
-    batch.update(doc(db, 'devices', it.deviceId), {
+    batch.update(shopDoc('devices', it.deviceId), {
       status: 'sold',
       saleId: sRef.id,
       saleNo: invoiceNo,
@@ -932,7 +933,7 @@ export async function deleteSale(sale, { payments, returns = [] }) {
   if (notes.length) throw new Error(`This bill has returns (${notes.map((x) => x.returnNo).join(', ')}). Delete those first.`);
   const batch = writeBatch(db);
   for (const it of sale.items) {
-    batch.update(doc(db, 'devices', it.deviceId), {
+    batch.update(shopDoc('devices', it.deviceId), {
       status: 'in_stock',
       saleId: null,
       saleNo: null,
@@ -947,8 +948,8 @@ export async function deleteSale(sale, { payments, returns = [] }) {
   }
   payments
     .filter((p) => p.refType === 'sale' && p.refId === sale.id)
-    .forEach((p) => batch.delete(doc(db, 'payments', p.id)));
-  batch.delete(doc(db, 'sales', sale.id));
+    .forEach((p) => batch.delete(shopDoc('payments', p.id)));
+  batch.delete(shopDoc('sales', sale.id));
   logActivity(
     { action: 'delete', entity: 'sale', refId: sale.id, refNo: sale.invoiceNo, amount: sale.total, note: `${sale.customerName} · ${billCountText(sale)} back in stock`, hidden: sale.hidden, deviceIds: sale.items.map((i) => i.deviceId) },
     batch,
@@ -959,14 +960,14 @@ export async function deleteSale(sale, { payments, returns = [] }) {
 /** Owner-only: move a sale in or out of the private (hidden) view */
 export async function setSaleHidden(sale, hidden, { payments, devices = [], returns = [] }) {
   const batch = writeBatch(db);
-  batch.update(doc(db, 'sales', sale.id), { hidden, updatedAt: serverTimestamp(), updatedBy: who() });
+  batch.update(shopDoc('sales', sale.id), { hidden, updatedAt: serverTimestamp(), updatedBy: who() });
   // only the phones still sold on this bill - a returned phone is back in (visible) stock
   const onBill = new Set(devices.filter((d) => d.saleId === sale.id).map((d) => d.id));
-  sale.items.forEach((it) => (!devices.length || onBill.has(it.deviceId)) && batch.update(doc(db, 'devices', it.deviceId), { hidden }));
+  sale.items.forEach((it) => (!devices.length || onBill.has(it.deviceId)) && batch.update(shopDoc('devices', it.deviceId), { hidden }));
   payments
     .filter((p) => (p.refType === 'sale' && p.refId === sale.id) || p.billId === sale.id)
-    .forEach((p) => batch.update(doc(db, 'payments', p.id), { hidden }));
-  returns.filter((x) => x.kind === 'sale' && x.billId === sale.id).forEach((x) => batch.update(doc(db, 'returns', x.id), { hidden }));
+    .forEach((p) => batch.update(shopDoc('payments', p.id), { hidden }));
+  returns.filter((x) => x.kind === 'sale' && x.billId === sale.id).forEach((x) => batch.update(shopDoc('returns', x.id), { hidden }));
   // only visible in the private view
   logActivity({ action: hidden ? 'private' : 'public', entity: 'sale', refId: sale.id, refNo: sale.invoiceNo, amount: sale.total, hidden: true }, batch);
   await batch.commit();
@@ -1019,7 +1020,7 @@ export async function updateSale(sale, form, { settings, payments, devices = nul
   const customerName = (form.customerName || '').trim() || 'Walk-in Customer';
 
   const batch = writeBatch(db);
-  batch.update(doc(db, 'sales', sale.id), {
+  batch.update(shopDoc('sales', sale.id), {
     date: form.date,
     partyId: form.partyId || null,
     customerName,
@@ -1048,7 +1049,7 @@ export async function updateSale(sale, form, { settings, payments, devices = nul
   });
   for (const it of items) {
     if (onBill && !onBill.has(it.deviceId)) continue;
-    batch.update(doc(db, 'devices', it.deviceId), {
+    batch.update(shopDoc('devices', it.deviceId), {
       salePrice: it.price,
       saleDate: form.date,
       buyerId: form.partyId || null,
@@ -1059,7 +1060,7 @@ export async function updateSale(sale, form, { settings, payments, devices = nul
     });
   }
   if ((form.partyId || null) !== (sale.partyId || null) || customerName !== sale.customerName) {
-    linked.forEach((p) => batch.update(doc(db, 'payments', p.id), { partyId: form.partyId || null, partyName: customerName }));
+    linked.forEach((p) => batch.update(shopDoc('payments', p.id), { partyId: form.partyId || null, partyName: customerName }));
   }
   logActivity(
     { action: 'update', entity: 'sale', refId: sale.id, refNo: sale.invoiceNo, amount: total, note: `${customerName}${tax ? ` · GST ${rate}%` : ''}`, hidden: sale.hidden, deviceIds: items.map((i) => i.deviceId) },
@@ -1159,7 +1160,7 @@ export async function createReturn(kind, bill, form, { settings, returns, device
 
   for (const it of t.items) {
     batch.update(
-      doc(db, 'devices', it.deviceId),
+      shopDoc('devices', it.deviceId),
       kind === 'sale'
         ? { status: 'in_stock', saleId: null, saleNo: null, saleDate: null, salePrice: null, buyerId: null, buyerName: null, buyerPhone: null, hidden: false, returnId: ref.id, returnNo, updatedAt: serverTimestamp(), updatedBy: who() }
         : { status: 'returned', returnId: ref.id, returnNo, returnDate: form.date, updatedAt: serverTimestamp(), updatedBy: who() },
@@ -1281,9 +1282,9 @@ export async function updateReturn(note, form, { bill, payments }) {
   const batch = writeBatch(db);
   if (note.kind === 'sale' && !note.partyId) {
     if (refunds.length > 1) throw new Error('This walk-in return has more than one refund. Change them on the Payments page first.');
-    if (refunds[0]) batch.update(doc(db, 'payments', refunds[0].id), { amount: t.total, date: form.date, updatedAt: serverTimestamp(), updatedBy: who() });
+    if (refunds[0]) batch.update(shopDoc('payments', refunds[0].id), { amount: t.total, date: form.date, updatedAt: serverTimestamp(), updatedBy: who() });
   }
-  batch.update(doc(db, 'returns', note.id), {
+  batch.update(shopDoc('returns', note.id), {
     date: form.date,
     reason: form.reason || '',
     notes: (form.notes || '').trim(),
@@ -1319,7 +1320,7 @@ export async function deleteReturn(note, { devices, sales, payments, accStock = 
         throw new Error(`${it.brand} ${it.model} (${it.imei}) is ${where} - this return can't be cancelled.`);
       }
       const line = sale.items.find((i) => i.deviceId === it.deviceId);
-      batch.update(doc(db, 'devices', it.deviceId), {
+      batch.update(shopDoc('devices', it.deviceId), {
         status: 'sold',
         saleId: sale.id,
         saleNo: sale.invoiceNo,
@@ -1339,11 +1340,11 @@ export async function deleteReturn(note, { devices, sales, payments, accStock = 
     for (const it of note.items) {
       const d = devMap.get(it.deviceId);
       if (!d || d.status !== 'returned' || d.returnId !== note.id) throw new Error(`${it.brand} ${it.model} (${it.imei}) has changed since it was returned - this note can't be cancelled.`);
-      batch.update(doc(db, 'devices', it.deviceId), { status: 'in_stock', returnId: null, returnNo: null, returnDate: null, updatedAt: serverTimestamp(), updatedBy: who() });
+      batch.update(shopDoc('devices', it.deviceId), { status: 'in_stock', returnId: null, returnNo: null, returnDate: null, updatedAt: serverTimestamp(), updatedBy: who() });
     }
   }
-  payments.filter((p) => p.refType === RETURN_REF[note.kind] && p.refId === note.id).forEach((p) => batch.delete(doc(db, 'payments', p.id)));
-  batch.delete(doc(db, 'returns', note.id));
+  payments.filter((p) => p.refType === RETURN_REF[note.kind] && p.refId === note.id).forEach((p) => batch.delete(shopDoc('payments', p.id)));
+  batch.delete(shopDoc('returns', note.id));
   logActivity({ action: 'delete', entity: 'return', refId: note.id, refNo: note.returnNo, amount: note.total, note: `against ${note.billNo}`, hidden: note.hidden, deviceIds: note.items.map((i) => i.deviceId) }, batch);
   await batch.commit();
 }
@@ -1351,7 +1352,7 @@ export async function deleteReturn(note, { devices, sales, payments, accStock = 
 /* ------------------------------------------------------------------ devices */
 
 export async function updateDevice(id, data, label = '') {
-  await updateDoc(doc(db, 'devices', id), { ...data, updatedAt: serverTimestamp(), updatedBy: who() });
+  await updateDoc(shopDoc('devices', id), { ...data, updatedAt: serverTimestamp(), updatedBy: who() });
   logActivity({ action: 'update', entity: 'device', refId: id, refNo: label, note: Object.keys(data).join(', '), deviceIds: [id] });
 }
 
@@ -1373,7 +1374,7 @@ export async function sendToRepair({ device, partyId, partyName, repairer, issue
     hidden: false,
     ...stamp(),
   });
-  batch.update(doc(db, 'devices', device.id), { status: 'in_repair', updatedAt: serverTimestamp(), updatedBy: who() });
+  batch.update(shopDoc('devices', device.id), { status: 'in_repair', updatedAt: serverTimestamp(), updatedBy: who() });
   logActivity({ action: 'repair-sent', entity: 'repair', refNo: device.imei, note: `${deviceName(device)} → ${partyName || repairer || 'repairer'}`, deviceIds: [device.id] }, batch);
   await batch.commit();
 }
@@ -1382,7 +1383,7 @@ export async function completeRepair(repair, { cost, date, notes, paid, mode, ac
   const batch = writeBatch(db);
   const c = round2(cost);
   const p = round2(Math.min(num(paid), c));
-  batch.update(doc(db, 'repairs', repair.id), {
+  batch.update(shopDoc('repairs', repair.id), {
     status: 'done',
     cost: c,
     doneDate: date,
@@ -1390,7 +1391,7 @@ export async function completeRepair(repair, { cost, date, notes, paid, mode, ac
     paid: p,
     updatedAt: serverTimestamp(), updatedBy: who(),
   });
-  batch.update(doc(db, 'devices', repair.deviceId), {
+  batch.update(shopDoc('devices', repair.deviceId), {
     status: 'in_stock',
     repairCost: increment(c),
     updatedAt: serverTimestamp(), updatedBy: who(),
@@ -1419,8 +1420,8 @@ export async function completeRepair(repair, { cost, date, notes, paid, mode, ac
 
 export async function cancelRepair(repair) {
   const batch = writeBatch(db);
-  batch.delete(doc(db, 'repairs', repair.id));
-  batch.update(doc(db, 'devices', repair.deviceId), { status: 'in_stock', updatedAt: serverTimestamp(), updatedBy: who() });
+  batch.delete(shopDoc('repairs', repair.id));
+  batch.update(shopDoc('devices', repair.deviceId), { status: 'in_stock', updatedAt: serverTimestamp(), updatedBy: who() });
   logActivity({ action: 'delete', entity: 'repair', refId: repair.id, refNo: repair.imei, note: `${repair.deviceName} · repair cancelled`, deviceIds: [repair.deviceId] }, batch);
   await batch.commit();
 }
@@ -1446,18 +1447,18 @@ export async function updateRepair(repair, form, { devices, sales, payments = []
     const delta = round2(cost - num(repair.cost));
     Object.assign(data, { cost, doneDate: form.doneDate, doneNotes: (form.doneNotes || '').trim() });
     if (delta) {
-      batch.update(doc(db, 'devices', repair.deviceId), { repairCost: increment(delta), updatedAt: serverTimestamp(), updatedBy: who() });
+      batch.update(shopDoc('devices', repair.deviceId), { repairCost: increment(delta), updatedAt: serverTimestamp(), updatedBy: who() });
       const d = devices.find((x) => x.id === repair.deviceId);
       if (d?.status === 'sold') costs.set(d.id, num(d.purchasePrice) + num(d.repairCost) + delta);
     }
   }
-  batch.update(doc(db, 'repairs', repair.id), data);
+  batch.update(shopDoc('repairs', repair.id), data);
   // payments to the repairer follow the repair: new party, and (with no party ledger) the new cost
   const linked = payments.filter((p) => p.refType === 'repair' && p.refId === repair.id);
   for (const p of linked) {
     const patch = { partyId: data.partyId, partyName: data.partyName || data.repairer, updatedAt: serverTimestamp(), updatedBy: who() };
     if (!data.partyId && linked.length === 1 && data.cost != null) patch.amount = data.cost;
-    batch.update(doc(db, 'payments', p.id), patch);
+    batch.update(shopDoc('payments', p.id), patch);
   }
   resyncSaleCosts(batch, sales, costs);
   logActivity({ action: 'update', entity: 'repair', refId: repair.id, refNo: repair.imei, amount: data.cost ?? null, note: repair.deviceName, deviceIds: [repair.deviceId] }, batch);
@@ -1469,13 +1470,13 @@ export async function deleteRepair(repair, { devices, sales, payments }) {
   if (repair.status !== 'done') return cancelRepair(repair);
   const batch = writeBatch(db);
   const cost = num(repair.cost);
-  batch.delete(doc(db, 'repairs', repair.id));
+  batch.delete(shopDoc('repairs', repair.id));
   const d = devices.find((x) => x.id === repair.deviceId);
   if (d && cost) {
-    batch.update(doc(db, 'devices', d.id), { repairCost: increment(-cost), updatedAt: serverTimestamp(), updatedBy: who() });
+    batch.update(shopDoc('devices', d.id), { repairCost: increment(-cost), updatedAt: serverTimestamp(), updatedBy: who() });
     if (d.status === 'sold') resyncSaleCosts(batch, sales, new Map([[d.id, num(d.purchasePrice) + num(d.repairCost) - cost]]));
   }
-  payments.filter((p) => p.refType === 'repair' && p.refId === repair.id).forEach((p) => batch.delete(doc(db, 'payments', p.id)));
+  payments.filter((p) => p.refType === 'repair' && p.refId === repair.id).forEach((p) => batch.delete(shopDoc('payments', p.id)));
   logActivity({ action: 'delete', entity: 'repair', refId: repair.id, refNo: repair.imei, amount: cost, note: repair.deviceName, deviceIds: [repair.deviceId] }, batch);
   await batch.commit();
 }
@@ -1495,7 +1496,7 @@ export async function saveParty(party) {
     updatedAt: serverTimestamp(), updatedBy: who(),
   };
   if (party.id) {
-    await updateDoc(doc(db, 'parties', party.id), data);
+    await updateDoc(shopDoc('parties', party.id), data);
     logActivity({ action: 'update', entity: 'party', refId: party.id, refNo: data.name });
     return party.id;
   }
@@ -1511,7 +1512,7 @@ export const partyInUse = (id, raw) =>
 
 export async function deleteParty(id, name = '', raw = null) {
   if (raw && partyInUse(id, raw)) throw new Error('This party has transactions and cannot be deleted.');
-  await deleteDoc(doc(db, 'parties', id));
+  await deleteDoc(shopDoc('parties', id));
   logActivity({ action: 'delete', entity: 'party', refId: id, refNo: name });
 }
 
@@ -1526,7 +1527,7 @@ export async function saveBank(bank) {
     updatedAt: serverTimestamp(), updatedBy: who(),
   };
   if (bank.id) {
-    await updateDoc(doc(db, 'banks', bank.id), data);
+    await updateDoc(shopDoc('banks', bank.id), data);
     logActivity({ action: 'update', entity: 'bank', refId: bank.id, refNo: data.name });
     return;
   }
@@ -1536,7 +1537,7 @@ export async function saveBank(bank) {
 }
 
 export async function deleteBank(id, name = '') {
-  await deleteDoc(doc(db, 'banks', id));
+  await deleteDoc(shopDoc('banks', id));
   logActivity({ action: 'delete', entity: 'bank', refId: id, refNo: name });
 }
 
@@ -1559,7 +1560,7 @@ export async function savePayment(p) {
   };
   const what = `${data.direction === 'in' ? 'Received from' : 'Paid to'} ${data.partyName || '—'} · ${data.mode}`;
   if (p.id) {
-    await updateDoc(doc(db, 'payments', p.id), data);
+    await updateDoc(shopDoc('payments', p.id), data);
     logActivity({ action: 'update', entity: 'payment', refId: p.id, refNo: data.refNo, amount: data.amount, note: what, hidden: data.hidden });
     return;
   }
@@ -1569,12 +1570,12 @@ export async function savePayment(p) {
 }
 
 export async function deletePayment(id, p = {}) {
-  await deleteDoc(doc(db, 'payments', id));
+  await deleteDoc(shopDoc('payments', id));
   logActivity({ action: 'delete', entity: 'payment', refId: id, refNo: p.refNo || '', amount: p.amount ?? null, note: p.partyName || '', hidden: p.hidden });
 }
 
 export async function updateTransfer(id, { fromAccountId, toAccountId, amount, date, note }) {
-  await updateDoc(doc(db, 'payments', id), {
+  await updateDoc(shopDoc('payments', id), {
     fromAccountId,
     toAccountId,
     accountId: fromAccountId,
@@ -1619,7 +1620,7 @@ export async function saveExpense(e) {
   };
   const what = [data.category, data.paidTo].filter(Boolean).join(' · ');
   if (e.id) {
-    await updateDoc(doc(db, 'expenses', e.id), data);
+    await updateDoc(shopDoc('expenses', e.id), data);
     logActivity({ action: 'update', entity: 'expense', refId: e.id, amount: data.amount, note: what });
     return;
   }
@@ -1629,7 +1630,7 @@ export async function saveExpense(e) {
 }
 
 export async function deleteExpense(id, e = {}) {
-  await deleteDoc(doc(db, 'expenses', id));
+  await deleteDoc(shopDoc('expenses', id));
   logActivity({ action: 'delete', entity: 'expense', refId: id, amount: e.amount ?? null, note: [e.category, e.paidTo].filter(Boolean).join(' · ') });
 }
 
@@ -1647,7 +1648,7 @@ async function inChunks(items, step, size = 200) {
 /** Removes repair costs that were also entered as expenses (the repair already counts them). */
 export async function removeDuplicateRepairExpenses(pairs /* [{ expense, repair }] */) {
   await inChunks(pairs, (batch, { expense: e, repair: r }) => {
-    batch.delete(doc(db, 'expenses', e.id));
+    batch.delete(shopDoc('expenses', e.id));
     logActivity({ action: 'delete', entity: 'expense', refId: e.id, amount: e.amount ?? null, note: `Duplicate of repair ${r.deviceName || ''} ${r.imei || ''} (data fix)`.trim() }, batch);
   });
 }
@@ -1655,7 +1656,7 @@ export async function removeDuplicateRepairExpenses(pairs /* [{ expense, repair 
 /** Links "on account" payments with a typed name to the party of that name. */
 export async function linkPaymentsToParties(list /* [{ payment, party }] */) {
   await inChunks(list, (batch, { payment: p, party }) => {
-    batch.update(doc(db, 'payments', p.id), { partyId: party.id, partyName: party.name, updatedAt: serverTimestamp(), updatedBy: who() });
+    batch.update(shopDoc('payments', p.id), { partyId: party.id, partyName: party.name, updatedAt: serverTimestamp(), updatedBy: who() });
     logActivity({ action: 'update', entity: 'payment', refId: p.id, refNo: p.refNo || '', amount: p.amount, note: `Linked to party ${party.name} (data fix)`, hidden: Boolean(p.hidden) }, batch);
   });
 }
@@ -1663,7 +1664,7 @@ export async function linkPaymentsToParties(list /* [{ payment, party }] */) {
 /** Payments of a bill that no longer exists become "on account" money of the same party. */
 export async function movePaymentsOnAccount(list /* [payment] */) {
   await inChunks(list, (batch, p) => {
-    batch.update(doc(db, 'payments', p.id), { refType: 'manual', refId: null, refNo: '', note: [p.note, `was on ${p.refNo || 'a deleted bill'}`].filter(Boolean).join(' · '), updatedAt: serverTimestamp(), updatedBy: who() });
+    batch.update(shopDoc('payments', p.id), { refType: 'manual', refId: null, refNo: '', note: [p.note, `was on ${p.refNo || 'a deleted bill'}`].filter(Boolean).join(' · '), updatedAt: serverTimestamp(), updatedBy: who() });
     logActivity({ action: 'update', entity: 'payment', refId: p.id, refNo: p.refNo || '', amount: p.amount, note: `Moved to on account - ${p.refNo || 'bill'} no longer exists (data fix)`, hidden: Boolean(p.hidden) }, batch);
   });
 }
@@ -1704,14 +1705,14 @@ export async function startAudit({ devices, by, note }) {
 
 /** scan = { code, at (ms), by, manual? } */
 export const addAuditScan = (id, scan) =>
-  updateDoc(doc(db, 'audits', id), { scans: arrayUnion(scan), updatedAt: serverTimestamp(), updatedBy: who() });
+  updateDoc(shopDoc('audits', id), { scans: arrayUnion(scan), updatedAt: serverTimestamp(), updatedBy: who() });
 
 export const removeAuditScans = (id, scans) =>
-  updateDoc(doc(db, 'audits', id), { scans: arrayRemove(...scans), updatedAt: serverTimestamp(), updatedBy: who() });
+  updateDoc(shopDoc('audits', id), { scans: arrayRemove(...scans), updatedAt: serverTimestamp(), updatedBy: who() });
 
 /** Freezes the result so the report never changes after completion; the 15 days restart from now. */
 export const completeAudit = (id, result, by) =>
-  updateDoc(doc(db, 'audits', id), {
+  updateDoc(shopDoc('audits', id), {
     status: 'completed',
     result,
     summary: {
@@ -1731,16 +1732,18 @@ export const completeAudit = (id, result, by) =>
 
 /** label is given for a manual delete; automatic 15-day clean-up passes none and isn't logged */
 export async function deleteAudit(id, label) {
-  await deleteDoc(doc(db, 'audits', id));
+  await deleteDoc(shopDoc('audits', id));
   if (label) logActivity({ action: 'delete', entity: 'audit', refId: id, note: label });
 }
 
 /* ------------------------------------------------------------------ settings */
 
 export async function saveSettings(data) {
-  await setDoc(doc(db, 'settings', 'shop'), { ...data, updatedAt: serverTimestamp(), updatedBy: who() }, { merge: true });
+  await setDoc(shopDoc('settings', 'shop'), { ...data, updatedAt: serverTimestamp(), updatedBy: who() }, { merge: true });
+  // keep the shop's name in the shop list (super admin) in step - owners only, so a staff edit simply skips it
+  if (data.shopName && shopId()) updateDoc(doc(db, 'shops', shopId()), { name: String(data.shopName).trim() }).catch(() => {});
   logActivity({ action: 'update', entity: 'settings', note: Object.keys(data).filter((k) => k !== 'logo').slice(0, 12).join(', ') });
 }
 
 export const savePasskeyHash = (hash) =>
-  setDoc(doc(db, 'settings', 'secure'), { passkeyHash: hash, updatedAt: serverTimestamp(), updatedBy: who() }, { merge: true });
+  setDoc(shopDoc('settings', 'secure'), { passkeyHash: hash, updatedAt: serverTimestamp(), updatedBy: who() }, { merge: true });

@@ -12,6 +12,7 @@ import { usePaged } from '../lib/usePaged';
 import { ACTIVITY_KEEP_DAYS } from '../lib/db';
 import { money, toISODate, inRange } from '../lib/format';
 import { billCountText } from '../lib/accessories';
+import { shopCol } from '../lib/tenant';
 
 const ACTIONS = {
   create: 'Created',
@@ -63,7 +64,7 @@ export default function Activity() {
 
   // clean up entries older than ACTIVITY_KEEP_DAYS (a Firestore TTL policy on `expireAt` does the same server-side)
   useEffect(() => {
-    getDocs(query(collection(db, 'activity'), where('expireAt', '<', Timestamp.now()), limit(300)))
+    getDocs(query(shopCol('activity'), where('expireAt', '<', Timestamp.now()), limit(300)))
       .then((snap) => Promise.all(snap.docs.map((d) => deleteDoc(d.ref))))
       .catch(() => {});
   }, []);
@@ -71,7 +72,7 @@ export default function Activity() {
   useEffect(
     () =>
       onSnapshot(
-        query(collection(db, 'activity'), orderBy('at', 'desc'), limit(LIVE_LIMIT)),
+        query(shopCol('activity'), orderBy('at', 'desc'), limit(LIVE_LIMIT)),
         (snap) => setRows(snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }))),
         setError,
       ),

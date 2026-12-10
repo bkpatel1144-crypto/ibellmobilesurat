@@ -47,9 +47,11 @@ import { FONTS, ACCENTS, DUOS, TONES, preloadFonts, textOn } from '../lib/prefs'
 import { fmtDate, today, addDays } from '../lib/format';
 import { validGstin, stateOf, stateName } from '../lib/gst';
 import { WA_DEFAULTS, WA_FIELDS } from '../lib/share';
-import { PERMS, STAFF_DEFAULTS, saveMember, removeMember, createLogin, emailKey } from '../lib/team';
+import { PERMS, STAFF_DEFAULTS, saveMember, removeMember, inviteMember, emailKey } from '../lib/team';
+import { inviteKey } from '../lib/saas';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
+import { shopCol } from '../lib/tenant';
 
 const FIELDS = [
   'shopName', 'tagline', 'address', 'phone', 'email', 'gstin', 'logo',
@@ -383,12 +385,12 @@ export default function Settings() {
 
           {tab.id === 'account' && (
             <div className="stack">
-              <Section title="Account" desc={<>Signed in as <b>{user?.email}</b></>}>
-                <form onSubmit={changePassword} className="form-grid" style={{ alignItems: 'end' }}>
-                  <Field label="Current password"><input className="input" type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></Field>
-                  <Field label="New password"><input className="input" type="password" autoComplete="new-password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} /></Field>
-                  <button className="btn" disabled={!pw.current || !pw.next}>Change password</button>
-                </form>
+              <Section title="Account" desc={<>Signed in as <b>{user?.email || user?.phoneNumber}</b></>}>
+                <p className="small muted" style={{ margin: 0 }}>
+                  {user?.providerData?.some((x) => x.providerId === 'google.com')
+                    ? 'You sign in with Google - your password and security are managed in your Google account.'
+                    : 'You sign in with your mobile number and a one-time code (OTP) - no password to remember.'}
+                </p>
               </Section>
               {privacy.unlocked && (
                 <Section title="Passkey" desc="Used to open the private view. Tap the logo 5 times to lock or unlock.">
@@ -1027,31 +1029,29 @@ function EditMember({ member, onSave, onClose }) {
 
 function AddMember({ open, onClose, existing }) {
   const toast = useToast();
-  const [f, setF] = useState({ name: '', email: '', role: 'staff', create: true, password: '' });
+  const { settings } = useData();
+  const [f, setF] = useState({ name: '', email: '', role: 'staff' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (open) {
-      setF({ name: '', email: '', role: 'staff', create: true, password: '' });
+      setF({ name: '', email: '', role: 'staff' });
       setError('');
     }
   }, [open]);
 
   const submit = async (e) => {
     e.preventDefault();
-    const email = emailKey(f.email);
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setError('Enter a valid e-mail.');
-    if (existing.includes(email)) return setError('This e-mail is already in the team.');
-    if (f.create && f.password.length < 6) return setError('Password must be at least 6 characters.');
+    const key = inviteKey(f.email);
+    if (!key) return setError('Enter their e-mail (Google account) or 10-digit mobile number.');
+    if (existing.includes(key)) return setError('This person is already in the team.');
     setBusy(true);
     try {
-      let note = '';
-      if (f.create) note = (await createLogin(email, f.password)) === 'exists' ? ' (login already existed - they keep their password)' : ' with a new login';
-      await saveMember({ email, name: f.name, role: f.role, active: true });
-      toast(`${f.name || email} added${note}`);
+      await inviteMember({ key, name: f.name, role: f.role, shopName: settings.shopName });
+      toast(`${f.name || key} added - they sign in with ${key.includes('@') ? 'Google' : 'this mobile number (OTP)'}`);
       onClose();
     } catch (err) {
-      setError(err.code === 'auth/weak-password' ? 'Password is too weak.' : err.message);
+      setError(err.message);
     } finally {
       setBusy(false);
     }
@@ -1062,17 +1062,11 @@ function AddMember({ open, onClose, existing }) {
       <form onSubmit={submit} className="stack">
         <div className="form-grid">
           <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label="E-mail" required><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+          <Field label="E-mail or mobile" required hint="They sign in with this Google account or mobile OTP"><input className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="name@gmail.com or 98765 43210" /></Field>
         </div>
         <Field label="Role">
           <Segmented label="Role" value={f.role} onChange={(v) => setF({ ...f, role: v })} options={[{ value: 'staff', label: 'Staff' }, { value: 'owner', label: 'Owner' }]} />
         </Field>
-        <Toggle checked={f.create} onChange={(e) => setF({ ...f, create: e.target.checked })} label="Create their sign-in now (set a password)" />
-        {f.create && (
-          <Field label="Password" hint="Share it with them; they can change it in Settings → Account.">
-            <input className="input" type="text" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-          </Field>
-        )}
         {error && <div className="form-error">{error}</div>}
         <div className="modal-foot" style={{ marginTop: 0 }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
@@ -1114,7 +1108,7 @@ function DataTab() {
       const out = { app: 'MobileShopBill', exportedAt: new Date().toISOString(), settings: plainify(settings), collections: {} };
       for (const [k] of DATA_SETS) out.collections[k] = plainify(raw[k] || []);
       if (images) {
-        const snap = await getDocs(collection(db, 'attachments'));
+        const snap = await getDocs(shopCol('attachments'));
         out.collections.attachments = snap.docs.map((d) => plainify({ id: d.id, ...d.data() }));
       }
       const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });

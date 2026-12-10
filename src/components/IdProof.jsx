@@ -6,6 +6,7 @@ import { fileToAttachment } from '../lib/files';
 import { ID_TYPES } from '../lib/format';
 import { useToast } from '../context/ToastContext';
 import { Field, Modal } from './ui';
+import { shopDoc } from '../lib/tenant';
 
 /** Editor: ID type, number and files. files = pending {name,type,dataUrl} or saved ids. */
 export function IdProofEditor({ value, onChange, title = 'ID proof (optional)' }) {
@@ -108,7 +109,7 @@ function useAttachment(id) {
   const [att, setAtt] = useState(null);
   useEffect(() => {
     if (!id) return undefined;
-    return onSnapshot(doc(db, 'attachments', id), (s) => setAtt(s.exists() ? s.data() : { missing: true }));
+    return onSnapshot(shopDoc('attachments', id), (s) => setAtt(s.exists() ? s.data() : { missing: true }));
   }, [id]);
   return att;
 }

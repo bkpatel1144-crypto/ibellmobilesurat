@@ -6,6 +6,8 @@ import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut }
 import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { app, db, auth } from '../firebase';
 import { logActivity } from './db';
+import { shopDoc, shopId } from './tenant';
+import { writeInvite, deleteInvite } from './saas';
 
 export const PERMS = [
   { key: 'deleteRecords', label: 'Delete records', desc: 'Delete bills, purchases, payments, expenses, parties, bank accounts and audits.' },
@@ -22,15 +24,22 @@ export const emailKey = (e) => String(e || '').trim().toLowerCase();
 export async function saveMember({ email, name, role, active = true }, { log = true } = {}) {
   const id = emailKey(email);
   await setDoc(
-    doc(db, 'team', id),
-    { email: id, name: (name || '').trim(), role, active, updatedAt: serverTimestamp(), updatedBy: auth?.currentUser?.email || '' },
+    shopDoc('team', id),
+    { email: id, name: (name || '').trim(), role, active, updatedAt: serverTimestamp(), updatedBy: auth?.currentUser?.email || auth?.currentUser?.phoneNumber || '' },
     { merge: true },
   );
   if (log) logActivity({ action: 'update', entity: 'team', refNo: id, note: `${role}${active ? '' : ' · blocked'}` });
 }
 
+/** Adds someone to the shop's team and leaves an invite so they find this shop at first sign-in. */
+export async function inviteMember({ key, name, role, shopName }) {
+  await saveMember({ email: key, name, role, active: true });
+  await writeInvite(key, { shopId: shopId(), shopName, role });
+}
+
 export async function removeMember(email) {
-  await deleteDoc(doc(db, 'team', emailKey(email)));
+  await deleteDoc(shopDoc('team', emailKey(email)));
+  await deleteInvite(emailKey(email));
   logActivity({ action: 'delete', entity: 'team', refNo: emailKey(email) });
 }
 

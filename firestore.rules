@@ -1,99 +1,193 @@
 rules_version = '2';
 
-// IBELL MOBILE - Firestore security rules (database: mobilebillingnew)
+// MobileShopBill (SaaS) - Firestore security rules (project hotel-7ac9f, database: mobileshopbill)
 //
-// 1. OWNERS below can always sign in and do everything. Put the shop owner's login e-mail here.
-// 2. Staff are added by an owner inside the app (Settings → Team). Their role and the staff
-//    permissions (Settings → Team → Staff permissions) are checked here on every request,
-//    so a hidden button is never the only protection.
+// Every shop's data lives under shops/{shopId}/…  A person may only touch a shop whose team lists
+// them (team/{key}, key = their e-mail in lower case, or their mobile number for OTP sign-ins).
+// Owners can do everything in their shop; staff get the permissions the owner switches on
+// (settings/shop.staffPerms). A suspended shop is locked for everyone but the super admin.
 //
-// Deploy after editing:  firebase deploy --only firestore
+// Publish: firebase deploy --only firestore:mobileshopbill   (or paste into the console → Rules)
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function owners() {
-      return [
-        'jenish@gmail.com'
-        // , 'second.owner@example.com'
-      ];
+    // ---- who is asking
+    function signedIn() {
+      return request.auth != null;
     }
 
-    function email() {
-      return request.auth.token.email.lower();
+    function myKey() {
+      return ('email' in request.auth.token && request.auth.token.email != null)
+        ? request.auth.token.email.lower()
+        : request.auth.token.phone_number;
     }
 
-    function teamDoc() {
-      return /databases/$(database)/documents/team/$(email());
+    // MobileShopBill staff who manage every shop. Keep in step with src/lib/saas.js SUPER_ADMINS.
+    function superAdmin() {
+      return signedIn()
+        && ('email' in request.auth.token)
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in ['panchanibhumit@gmail.com'];
     }
 
-    function inOwnerList() {
-      return request.auth != null && email() in owners();
+    // blocked by the super admin: refused everywhere (a blocked device is locked out by the app)
+    function blocked() {
+      return exists(/databases/$(database)/documents/blockedUsers/$(request.auth.uid));
     }
 
-    function isMember() {
-      return inOwnerList() || (request.auth != null && exists(teamDoc()) && get(teamDoc()).data.active == true);
+    function active() {
+      return signedIn() && !blocked();
     }
 
-    function isOwner() {
-      return inOwnerList() || (isMember() && get(teamDoc()).data.role == 'owner');
+    // ---- a shop and its team
+    function shopPath(s) {
+      return /databases/$(database)/documents/shops/$(s);
     }
 
-    // owner, or staff whose permission p is switched on in settings/shop.staffPerms
-    function can(p) {
-      return isOwner()
-        || (isMember()
-            && get(/databases/$(database)/documents/settings/shop).data.get('staffPerms', {}).get(p, false) == true);
+    function teamPath(s) {
+      return /databases/$(database)/documents/shops/$(s)/team/$(myKey());
     }
 
-    // ---- team & personal preferences
-    match /team/{member} {
-      allow read: if isMember();
-      allow write: if isOwner();
+    // on the team (even when the shop is suspended - so they can be told why)
+    function onTeam(s) {
+      return active() && exists(teamPath(s)) && get(teamPath(s)).data.active == true;
     }
 
-    match /prefs/{uid} {
-      allow read, write: if isMember() && request.auth.uid == uid;
+    function member(s) {
+      return onTeam(s) && get(shopPath(s)).data.status != 'suspended';
     }
 
-    // ---- settings
-    match /settings/shop {
-      allow read: if isMember();
-      // staff may only move the device SN counter forward (happens on every purchase)
-      allow create: if can('editSettings') || (isMember() && request.resource.data.keys().hasOnly(['snNext']));
-      allow update: if can('editSettings')
-        || (isMember() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['snNext']));
+    function owner(s) {
+      return member(s) && get(teamPath(s)).data.role == 'owner';
+    }
+
+    // owner, or staff whose permission p is switched on in the shop's settings
+    function can(s, p) {
+      return owner(s)
+        || (member(s)
+            && get(/databases/$(database)/documents/shops/$(s)/settings/shop).data.get('staffPerms', {}).get(p, false) == true);
+    }
+
+    // ---- the person's own pointer to their shop, and their screen preferences
+    match /users/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || superAdmin();
+      allow create, update: if active() && request.auth.uid == uid;
       allow delete: if false;
     }
 
-    match /settings/secure {
-      allow read: if isMember();
-      allow write: if isOwner();
+    // ---- security & usage (super admin): one record per person per device, app events, blocks
+    match /devices/{id} {
+      allow read: if superAdmin() || (signedIn() && id.matches('.+__' + request.auth.uid));
+      allow create, update: if signedIn()
+        && id.matches('.+__' + request.auth.uid)
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if superAdmin();
     }
 
-    match /settings/counters {
-      allow read, write: if isMember();
-    }
-
-    // ---- stock audits: anyone can clean up an expired one
-    match /audits/{id} {
-      allow read, create, update: if isMember();
-      allow delete: if can('deleteRecords') || (isMember() && resource.data.expireAt < request.time);
-    }
-
-    // ---- activity log: written by the app, never edited
-    match /activity/{id} {
-      allow read: if can('reports');
-      allow create: if isMember() && request.resource.data.by == email();
+    match /events/{id} {
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['type', 'uid', 'key', 'shopId', 'deviceId', 'path', 'data', 'at', 'expireAt'])
+        && request.resource.data.type is string && request.resource.data.type.size() <= 40;
+      allow read, delete: if superAdmin();
       allow update: if false;
-      allow delete: if isOwner() || (isMember() && resource.data.expireAt < request.time);
     }
 
-    // ---- all business data
-    match /{coll}/{id} {
-      allow read, create, update: if isMember()
-        && !(coll in ['team', 'prefs', 'settings', 'audits', 'activity']);
-      allow delete: if can('deleteRecords')
-        && !(coll in ['team', 'prefs', 'settings', 'audits', 'activity']);
+    // anyone may check whether their own device / account is blocked; only the super admin lists or blocks
+    match /blockedDevices/{id} {
+      allow get: if signedIn();
+      allow list, write: if superAdmin();
+    }
+
+    match /blockedUsers/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || superAdmin());
+      allow list, write: if superAdmin();
+    }
+
+    // super admin: every shop's activity log in one list (collection group query)
+    match /{path=**}/activity/{id} {
+      allow read: if superAdmin();
+    }
+
+    match /prefs/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // ---- staff invites: written by an owner of the shop they name, read by the invited person
+    match /invites/{key} {
+      allow read: if signedIn() && (key == myKey() || owner(resource.data.shopId) || superAdmin());
+      allow create, update: if owner(request.resource.data.shopId);
+      allow delete: if signedIn() && (key == myKey() || owner(resource.data.shopId));
+    }
+
+    // ---- shops
+    match /shops/{s} {
+      allow read: if superAdmin() || onTeam(s);
+      // sign-up: the creator becomes the owner; status and plan start fixed
+      allow create: if active()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerKey == myKey()
+        && request.resource.data.status == 'active'
+        && request.resource.data.plan == 'free';
+      allow update: if superAdmin()
+        || (owner(s) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'city', 'ownerName', 'lastActiveAt', 'location']))
+        || (member(s) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastActiveAt']));
+      allow delete: if false;
+
+      // ---- team
+      match /team/{m} {
+        allow read: if member(s) || superAdmin();
+        allow write: if owner(s);
+        // sign-up: the shop's creator puts themselves on the team as its first owner
+        allow create: if active()
+          && m == myKey()
+          && get(shopPath(s)).data.ownerUid == request.auth.uid
+          && request.resource.data.role == 'owner';
+      }
+
+      // ---- settings
+      match /settings/shop {
+        allow read: if member(s) || superAdmin();
+        // staff may only move the device SN counter forward (happens on every purchase)
+        allow create: if can(s, 'editSettings') || (member(s) && request.resource.data.keys().hasOnly(['snNext']));
+        allow update: if can(s, 'editSettings')
+          || (member(s) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['snNext']));
+        allow delete: if false;
+      }
+
+      match /settings/secure {
+        allow read: if member(s);
+        allow write: if owner(s);
+      }
+
+      match /settings/counters {
+        allow read, write: if member(s);
+      }
+
+      // ---- stock audits: anyone on the team can clean up an expired one
+      match /audits/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create, update: if member(s);
+        allow delete: if can(s, 'deleteRecords') || (member(s) && resource.data.expireAt < request.time);
+      }
+
+      // ---- activity log: written by the app, never edited
+      match /activity/{id} {
+        allow read: if can(s, 'reports') || superAdmin();
+        allow create: if member(s) && request.resource.data.by == myKey();
+        allow update: if false;
+        allow delete: if owner(s) || (member(s) && resource.data.expireAt < request.time);
+      }
+
+      // ---- all business data of the shop
+      match /{coll}/{id} {
+        allow read: if (member(s) || superAdmin())
+          && !(coll in ['team', 'settings', 'audits', 'activity']);
+        allow create, update: if member(s)
+          && !(coll in ['team', 'settings', 'audits', 'activity']);
+        allow delete: if can(s, 'deleteRecords')
+          && !(coll in ['team', 'settings', 'audits', 'activity']);
+      }
     }
   }
 }

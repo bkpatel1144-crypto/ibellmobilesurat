@@ -1,0 +1,30 @@
+{
+  "id": "/app/",
+  "name": "MobileShopBill – Billing & IMEI Stock",
+  "short_name": "ShopBill",
+  "description": "Billing, IMEI stock, GST and accounts for mobile, accessories, repair, laptop and electronics shops.",
+  "start_url": "/app/?source=pwa",
+  "scope": "/app/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#0b1a4a",
+  "lang": "en-IN",
+  "dir": "ltr",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    { "src": "/app/brand/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app/brand/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app/brand/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    { "src": "/app/shots/dashboard.webp", "sizes": "1600x1000", "type": "image/webp", "form_factor": "wide", "label": "Dashboard: sales, profit, stock and dues" },
+    { "src": "/app/shots/mobile-dashboard.webp", "sizes": "780x1599", "type": "image/webp", "form_factor": "narrow", "label": "MobileShopBill on a phone" }
+  ],
+  "shortcuts": [
+    { "name": "New sale", "short_name": "Sale", "url": "/app/sales/new", "icons": [{ "src": "/app/brand/icon-192.png", "sizes": "192x192" }] },
+    { "name": "New purchase", "short_name": "Purchase", "url": "/app/purchases/new", "icons": [{ "src": "/app/brand/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Stock", "url": "/app/stock", "icons": [{ "src": "/app/brand/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

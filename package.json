@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "build:msb": "vite build --mode msb && node site/build.mjs",
+    "deploy:msb": "firebase deploy --only hosting,firestore --project hotel-7ac9f",
+    "preview": "vite preview",
+    "indexnow": "node site/indexnow.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

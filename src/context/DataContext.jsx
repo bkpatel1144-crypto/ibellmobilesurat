@@ -7,9 +7,11 @@ import { savePasskeyHash, deleteAudit, logActivity } from '../lib/db';
 import { accountList } from '../lib/ledger';
 import { isExpired } from '../lib/audit';
 import { useAuth } from './AuthContext';
-import { saveMember, emailKey, STAFF_DEFAULTS } from '../lib/team';
+import { STAFF_DEFAULTS } from '../lib/team';
+import { memberKey } from '../lib/saas';
 import { WA_DEFAULTS } from '../lib/share';
 import { accessoryStock, accLines, cleanSerial, lineQty } from '../lib/accessories';
+import { shopDoc, shopCol } from '../lib/tenant';
 
 const COLLECTIONS = ['parties', 'devices', 'purchases', 'sales', 'returns', 'repairs', 'payments', 'expenses', 'banks', 'audits', 'team', 'accessories', 'stockAdjustments'];
 
@@ -69,7 +71,7 @@ export function DataProvider({ children }) {
     const onErr = (e) => setError(e);
     const unsubs = COLLECTIONS.map((name) =>
       onSnapshot(
-        collection(db, name),
+        shopCol(name),
         (snap) => {
           const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           setRaw((prev) => ({ ...prev, [name]: rows }));
@@ -79,8 +81,8 @@ export function DataProvider({ children }) {
       ),
     );
     unsubs.push(
-      onSnapshot(doc(db, 'settings', 'shop'), (s) => setSettingsDoc(s.exists() ? s.data() : {}), onErr),
-      onSnapshot(doc(db, 'settings', 'secure'), (s) => setSecure(s.exists() ? s.data() : {}), onErr),
+      onSnapshot(shopDoc('settings', 'shop'), (s) => setSettingsDoc(s.exists() ? s.data() : {}), onErr),
+      onSnapshot(shopDoc('settings', 'secure'), (s) => setSecure(s.exists() ? s.data() : {}), onErr),
     );
     return () => unsubs.forEach((u) => u());
   }, []);
@@ -136,17 +138,11 @@ export function DataProvider({ children }) {
 
   // ---- who am I: role + permissions (also enforced by firestore.rules)
   const { user } = useAuth();
-  const myEmail = emailKey(user?.email);
+  const myEmail = memberKey(user); // e-mail, or mobile number for OTP sign-ins
   const meDoc = raw.team.find((m) => m.id === myEmail);
   const teamLoaded = loaded.has('team');
-  // No team yet: the first person in is the owner (the rules only let OWNERS in at that point).
-  const role = meDoc?.role || (teamLoaded && raw.team.length === 0 ? 'owner' : 'staff');
-  const bootstrapped = useRef(false);
-  useEffect(() => {
-    if (!teamLoaded || bootstrapped.current || !user || raw.team.length) return;
-    bootstrapped.current = true;
-    saveMember({ email: user.email, name: user.displayName || user.email.split('@')[0], role: 'owner', active: true }).catch(() => {});
-  }, [teamLoaded, raw.team.length, user]);
+  // the shop's owner is put on the team at sign-up (lib/saas.js createShop)
+  const role = meDoc?.role || 'staff';
   const perms = useMemo(() => {
     if (role === 'owner') return Object.fromEntries(Object.keys(STAFF_DEFAULTS).map((k) => [k, true]));
     return { ...STAFF_DEFAULTS, ...(settings.staffPerms || {}) };

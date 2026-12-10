@@ -1876,6 +1876,158 @@ table.table {
   margin: 0 auto var(--space-4);
 }
 
+.auth-brand {
+  display: block;
+  width: min(260px, 80%);
+  height: auto;
+  margin: 0 auto var(--space-4);
+}
+
+.btn-google {
+  width: 100%;
+  justify-content: center;
+  gap: 10px;
+  background: #fff;
+  color: #1f1f1f;
+  border: 1px solid var(--color-outline-variant);
+  font-weight: 600;
+}
+
+.btn-google:hover:not(:disabled) {
+  background: #f7f8fa;
+}
+
+.auth-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: var(--space-4) 0;
+  color: var(--color-on-surface-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.auth-or::before,
+.auth-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-outline-variant);
+}
+
+/* ============ Super admin ============ */
+.admin-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.admin-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-outline-variant);
+}
+
+.admin-top img {
+  height: 36px;
+  width: auto;
+}
+
+/* ============ Cookie bar / pop cards (location, install) ============ */
+.cookie-bar {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1000;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  box-shadow: var(--glass-shadow-large);
+}
+.cookie-ic, .pop-ic {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: #eef3ff;
+  color: #1d5bff;
+}
+.cookie-text { flex: 1; min-width: 0; font-size: 13px; }
+.cookie-text p { margin: 2px 0 0; color: var(--color-on-surface-variant); line-height: 1.45; }
+.cookie-text a { color: inherit; }
+.cookie-actions { display: flex; gap: 8px; flex-shrink: 0; }
+@media (max-width: 640px) {
+  .cookie-bar { flex-wrap: wrap; }
+  .cookie-actions { width: 100%; }
+  .cookie-actions .btn { flex: 1; }
+}
+.pop-card {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 990;
+  width: min(360px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border-radius: 22px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  box-shadow: var(--glass-shadow-large);
+  font-size: 13px;
+  animation: pop-in 0.25s ease;
+}
+.pop-card b { font-size: 15px; }
+.pop-card p { margin: 0; color: var(--color-on-surface-variant); line-height: 1.45; }
+.pop-x {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-on-surface-muted);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 8px;
+}
+.pop-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.pop-app-ic { width: 52px; height: 52px; border-radius: 14px; border: 1px solid var(--color-outline-variant); }
+.pop-steps { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+.pop-steps svg { vertical-align: -2px; }
+@keyframes pop-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ============ Super admin extras ============ */
+.admin-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-4); }
+.admin-bars { display: grid; gap: 8px; }
+.admin-bar { display: grid; grid-template-columns: 120px 1fr 44px; gap: 10px; align-items: center; font-size: 13px; }
+.admin-bar i { display: block; height: 8px; border-radius: 99px; background: var(--color-primary); }
+.admin-bar span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-drawer { display: grid; gap: var(--space-4); }
+.admin-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.admin-kv div { font-size: 13px; }
+.admin-kv span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-on-surface-muted); }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover td { background: var(--hover-overlay); }
+tr.is-blocked td { background: var(--color-status-urgent-wash); }
+
 /* ============ Search dropdown ============ */
 .combo {
   position: relative;

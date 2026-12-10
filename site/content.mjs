@@ -6,6 +6,7 @@ export const CONFIG = {
   app: '/app',
   name: 'MobileShopBill',
   email: 'support@mobileshopbill.com',
+  launched: '2026-12-10', // first public release (datePublished)
   updated: '2026-12-10',
   // Google Analytics 4 (loaded only after the visitor accepts analytics cookies)
   ga: 'G-CXGMGD848W',

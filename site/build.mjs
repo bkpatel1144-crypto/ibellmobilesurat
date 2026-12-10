@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, FEATURES, HOME, GUIDES as BASE_GUIDES, ABOUT, PRIVACY, TERMS } from './content.mjs';
 import { SOLUTIONS, DOWNLOAD, MORE_GUIDES, LANG } from './content-more.mjs';
+import { KEYWORDS, NAV, KNOWS_ABOUT, GUIDE_LINKS } from './seo.mjs';
 
 const GUIDES = [...BASE_GUIDES, ...MORE_GUIDES];
 
@@ -54,15 +55,31 @@ const frame = (name, opts = {}) => `<div class="shot${opts.cls ? ' ' + opts.cls 
 
 // ---------------------------------------------------------------- layout
 const HOME_ALTS = [['en-IN', '/'], ['hi-IN', '/hi'], ['gu-IN', '/gu'], ['x-default', '/']];
-function head({ title, description, path: p, type = 'website', ld = [], noindex = false, lang = 'en-IN', alternates = null, image = 'dashboard' }) {
+// Each page publishes one connected @graph: WebSite + Organization + app + this WebPage, and the page's own
+// parts (breadcrumb, FAQ, list, article, how-to) linked to it by @id so search engines read them as one page.
+const PART_ID = { BreadcrumbList: 'crumbs', FAQPage: 'faq', ItemList: 'list', Article: 'article', HowTo: 'howto' };
+const NAV_LD = {
+  '@type': 'ItemList', '@id': `${SITE}/#nav`, name: 'Main menu',
+  itemListElement: NAV.map(([name, p], i) => ({ '@type': 'SiteNavigationElement', position: i + 1, name, url: url(p) })),
+};
+function head({ title, description, path: p, type = 'website', ld = [], noindex = false, lang = 'en-IN', alternates = null, image = 'dashboard', pageType = 'WebPage', page: extra = {} }) {
+  const id = (k) => `${url(p)}#${k}`;
+  const parts = ld.map((x) => (PART_ID[x['@type']] ? { '@id': id(PART_ID[x['@type']]), ...x } : x));
+  const has = (t) => parts.some((x) => x['@type'] === t);
+  const shotSize = image.startsWith('mobile-') ? SHOT_SIZE.mobile : SHOT_SIZE.desktop;
   const page = {
-    '@type': type === 'article' ? 'WebPage' : p === '/' ? ['WebPage', 'CollectionPage'] : 'WebPage',
-    '@id': `${url(p)}#page`, url: url(p), name: title, description, inLanguage: lang,
+    '@type': pageType, '@id': id('page'), url: url(p), name: title, description, inLanguage: lang,
     isPartOf: { '@id': `${SITE}/#web` }, about: { '@id': `${SITE}/#app` }, publisher: { '@id': `${SITE}/#org` },
-    primaryImageOfPage: { '@type': 'ImageObject', url: `${SITE}/assets/shots/${image}.webp` }, dateModified: CONFIG.updated,
-    ...(ld.some((x) => x['@type'] === 'BreadcrumbList') ? { breadcrumb: { '@id': `${url(p)}#crumbs` } } : {}),
+    primaryImageOfPage: { '@type': 'ImageObject', url: `${SITE}/assets/shots/${image}.webp`, width: shotSize[0], height: shotSize[1] },
+    datePublished: CONFIG.launched, dateModified: CONFIG.updated,
+    ...(KEYWORDS[p] ? { keywords: KEYWORDS[p].join(', ') } : {}),
+    ...(has('BreadcrumbList') ? { breadcrumb: { '@id': id('crumbs') } } : {}),
+    ...(has('Article') ? { mainEntity: { '@id': id('article') } } : has('ItemList') ? { mainEntity: { '@id': id('list') } } : {}),
+    ...(has('FAQPage') || has('HowTo') ? { hasPart: [...(has('FAQPage') ? [{ '@id': id('faq') }] : []), ...(has('HowTo') ? [{ '@id': id('howto') }] : [])] } : {}),
+    significantLink: NAV.slice(0, 6).map(([, l]) => url(l)),
+    ...extra,
   };
-  const nodes = noindex ? [] : [WEBSITE, ...ld.map((x) => (x['@type'] === 'BreadcrumbList' ? { ...x, '@id': `${url(p)}#crumbs` } : x)), page];
+  const nodes = noindex ? [] : [WEBSITE, NAV_LD, ...parts.map((x) => (x['@type'] === 'FAQPage' || x['@type'] === 'HowTo' ? { ...x, isPartOf: { '@id': id('page') } } : x)), page];
   const graph = nodes.length ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': nodes })}</script>` : '';
   const alts = (alternates || [[lang, p]]).map(([l, ap]) => `<link rel="alternate" hreflang="${l}" href="${url(ap)}">`).join('\n');
   return `<!doctype html>
@@ -186,22 +203,32 @@ const ORG = {
   '@type': 'Organization', '@id': `${SITE}/#org`, name: NAME, alternateName: ['Mobile Shop Bill', 'MobileShopBill.com'], url: `${SITE}/`,
   logo: { '@type': 'ImageObject', url: `${SITE}/brand/icon-512.png`, width: 512, height: 512 }, image: `${SITE}/assets/og.png`, email: CONFIG.email,
   description: 'Billing, IMEI stock and accounts software for mobile phone, accessories, repair, laptop and electronics shops.',
-  areaServed: { '@type': 'Country', name: 'India' }, foundingDate: '2026',
+  areaServed: { '@type': 'Country', name: 'India' }, foundingDate: '2026', knowsAbout: KNOWS_ABOUT, slogan: 'Billing & IMEI stock software made for mobile shops',
   contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: CONFIG.email, availableLanguage: ['English', 'Hindi', 'Gujarati'], areaServed: 'IN' },
   ...(CONFIG.sameAs.length ? { sameAs: CONFIG.sameAs } : {}),
 };
-const WEBSITE = { '@type': 'WebSite', '@id': `${SITE}/#web`, url: `${SITE}/`, name: NAME, alternateName: 'Mobile Shop Bill', publisher: { '@id': `${SITE}/#org` }, inLanguage: ['en-IN', 'hi-IN', 'gu-IN'] };
+const WEBSITE = { '@type': 'WebSite', '@id': `${SITE}/#web`, url: `${SITE}/`, name: NAME, alternateName: ['Mobile Shop Bill', 'MobileShopBill.com'], description: 'Billing, IMEI stock and accounts software for mobile, accessories, repair, laptop and electronics shops in India.', publisher: { '@id': `${SITE}/#org` }, inLanguage: ['en-IN', 'hi-IN', 'gu-IN'] };
 const APPLD = {
   '@type': ['SoftwareApplication', 'WebApplication'], '@id': `${SITE}/#app`, name: NAME, alternateName: 'MobileShopBill – Mobile Shop Billing Software', url: `${SITE}/`,
   applicationCategory: 'BusinessApplication', applicationSubCategory: 'Billing, POS and inventory software for mobile, accessories, repair, laptop and electronics shops',
   operatingSystem: 'Android, iOS, iPadOS, Windows, macOS, ChromeOS, Linux (web browser)', browserRequirements: 'Requires a modern browser (Chrome, Edge, Safari, Firefox)',
-  availableOnDevice: ['Smartphone', 'Tablet', 'Desktop'], installUrl: `${SITE}/download`, downloadUrl: `${SITE}/app/`, softwareHelp: `${SITE}/guides`,
+  availableOnDevice: ['Smartphone', 'Tablet', 'Desktop'], installUrl: `${SITE}/download`, downloadUrl: `${SITE}/app/`,
   inLanguage: 'en-IN', publisher: { '@id': `${SITE}/#org` }, image: `${SITE}/assets/shots/dashboard.webp`,
   screenshot: ['dashboard', 'new-sale', 'stock', 'analysis', 'invoice'].map((n) => `${SITE}/assets/shots/${n}.webp`),
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR', availability: 'https://schema.org/InStock', description: 'Free during launch', url: `${SITE}/pricing` },
   audience: { '@type': 'BusinessAudience', audienceType: 'Mobile phone, accessories, repair, laptop and electronics shops' },
-  featureList: [...FEATURES.map((f) => f.menu), 'Staff roles & activity log', 'Works offline', 'Installable app (PWA)', 'Excel & PDF exports'].join(', '),
+  featureList: [...FEATURES.map((f) => f.menu), 'Staff roles & activity log', 'Works offline', 'Installable app (PWA)', 'Excel & PDF exports'],
+  keywords: KEYWORDS['/'].join(', '), isAccessibleForFree: true, countriesSupported: 'IN',
+  permissions: 'Camera (optional, for barcode scanning); location (optional)', softwareHelp: { '@type': 'CreativeWork', url: `${SITE}/guides` },
 };
+// How-to: name + steps [[title, text | [sub-steps]]]. Sub-step lists become HowToSection.
+const howToLd = (name, description, steps, extra = {}) => ({
+  '@type': 'HowTo', name, description, ...extra,
+  step: steps.map(([t, x], i) => (Array.isArray(x)
+    ? { '@type': 'HowToSection', name: t, position: i + 1, itemListElement: x.map((li, j) => ({ '@type': 'HowToStep', position: j + 1, text: li })) }
+    : { '@type': 'HowToStep', position: i + 1, name: t, text: x })),
+});
+const words = (html) => html.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
 const faqLd = (faq) => ({ '@type': 'FAQPage', mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) });
 const crumbsLd = (items) => ({ '@type': 'BreadcrumbList', itemListElement: items.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: url(p) })) });
 const crumbs = (items) => `<nav class="crumbs" aria-label="Breadcrumb">${items.map(([n, p], i) => (i < items.length - 1 ? `<a href="${p}">${esc(n)}</a><span aria-hidden="true">/</span>` : `<span aria-current="page">${esc(n)}</span>`)).join('')}</nav>`;
@@ -213,12 +240,19 @@ const featureCard = (f, { cls = 'span-2', peek = false, dark = false } = {}) =>
   `<a class="card ${cls}${dark ? ' dark' : ''} reveal" href="/${f.slug}"><span class="badge-ic">${icon(f.icon)}</span><h3>${esc(f.menu)}</h3><p>${esc(f.description.split('. ')[0])}.</p>${peek ? `<div class="peek">${img(f.shot)}</div>` : `<span class="more">Learn more ${icon('arrow-right')}</span>`}</a>`;
 const rowsBlock = (rows) => rows.map((r, i) => `<div class="row${i % 2 ? ' flip' : ''} reveal"><div class="txt"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p>${ticks(r.ticks)}</div>${frame(r.shot)}</div>`).join('');
 const F = Object.fromEntries([...FEATURES, ...SOLUTIONS].map((f) => [f.slug, f]));
-const itemListLd = (items) => ({ '@type': 'ItemList', itemListElement: items.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, url: url(p) })) });
+const itemListLd = (items, name) => ({ '@type': 'ItemList', ...(name ? { name } : {}), numberOfItems: items.length, itemListElement: items.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, url: url(p) })) });
+// Guides that link to a feature / solution page (reverse of GUIDE_LINKS), for "Guides on this topic".
+const GUIDES_FOR = {};
+for (const [g, list] of Object.entries(GUIDE_LINKS)) for (const sl of list) (GUIDES_FOR[sl] ||= []).push(g);
+const guideCards = (slug) => {
+  const list = (GUIDES_FOR[slug] || []).map((s) => GUIDES.find((g) => g.slug === s)).filter(Boolean).slice(0, 3);
+  return list.length ? `<section><div class="wrap"><div class="sec-head reveal"><span class="eyebrow">Guides</span><h2>Learn more about this</h2></div><div class="bento">${list.map((g) => `<a class="card span-2 half reveal" href="/guides/${g.slug}"><span class="badge-ic">${icon('book-open')}</span><h3>${esc(g.h1)}</h3><p>${esc(g.description)}</p><span class="more">${esc(g.read)} ${icon('arrow-right')}</span></a>`).join('')}</div></div></section>` : '';
+};
 
 // ---------------------------------------------------------------- home
 {
   const [imei, used, gst, stock, acc, rep, accounts] = FEATURES;
-  const html = head({ title: HOME.title, description: HOME.description, path: '/', ld: [ORG, APPLD, faqLd(HOME.faq), itemListLd([...FEATURES, ...SOLUTIONS].map((x) => [x.menu, `/${x.slug}`]))], alternates: HOME_ALTS })
+  const html = head({ title: HOME.title, description: HOME.description, path: '/', ld: [ORG, APPLD, faqLd(HOME.faq), itemListLd([...FEATURES, ...SOLUTIONS].map((x) => [x.menu, `/${x.slug}`]), 'Features and solutions'), howToLd('How to start billing in your shop with MobileShopBill', 'Create a free shop and make your first IMEI bill in about a minute.', [['Sign in', 'Use your Google account or your mobile number with an OTP.'], ['Create your shop', 'Enter your shop name, city and GSTIN (optional). Add your current phones as opening stock.'], ['Start billing', 'Scan an IMEI, take payment and share the bill on WhatsApp.']], { totalTime: 'PT2M', estimatedCost: { '@type': 'MonetaryAmount', currency: 'INR', value: '0' } })], alternates: HOME_ALTS, page: { mainEntity: { '@id': `${SITE}/#app` }, workTranslation: Object.values(LANG).map((L) => ({ '@id': `${url(L.path)}#page` })) } })
     + header('home') + `
 <section class="hero">
   <div class="wrap">
@@ -305,7 +339,7 @@ ${band()}
 // ---------------------------------------------------------------- feature pages
 for (const f of FEATURES) {
   const trail = [['Home', '/'], ['Features', '/features'], [f.menu, `/${f.slug}`]];
-  const html = head({ title: f.title, description: f.description, path: `/${f.slug}`, ld: [ORG, APPLD, crumbsLd(trail), faqLd(f.faq)] })
+  const html = head({ title: f.title, description: f.description, path: `/${f.slug}`, ld: [ORG, APPLD, crumbsLd(trail), faqLd(f.faq)], image: f.shot })
     + header('features') + `
 <section class="phero">
   <div class="wrap">
@@ -319,6 +353,7 @@ for (const f of FEATURES) {
 <section><div class="wrap">${rowsBlock(f.rows)}</div></section>
 ${faqBlock(f.faq, `${esc(f.menu)}: common questions`)}
 <section class="alt"><div class="wrap"><div class="sec-head reveal"><span class="eyebrow">Related</span><h2>Works together with</h2></div><div class="bento">${f.related.map((s) => featureCard(F[s], { cls: 'span-2 half' })).join('')}</div></div></section>
+${guideCards(f.slug)}
 ${band()}
 ` + footer();
   write(`/${f.slug}`, html, { priority: '0.9' });
@@ -327,7 +362,7 @@ ${band()}
 // ---------------------------------------------------------------- features hub
 {
   const trail = [['Home', '/'], ['Features', '/features']];
-  const html = head({ title: 'Features – Mobile Shop Billing, IMEI Stock, GST & Accounts', description: 'All MobileShopBill features: IMEI billing, used-phone purchase with ID proof, GST bills, stock audit, accessories, repairs, party ledger and profit reports.', path: '/features', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(FEATURES.map((x) => [x.menu, `/${x.slug}`]))] })
+  const html = head({ title: 'Features – Mobile Shop Billing, IMEI Stock, GST & Accounts', description: 'All MobileShopBill features: IMEI billing, used-phone purchase with ID proof, GST bills, stock audit, accessories, repairs, party ledger and profit reports.', path: '/features', pageType: 'CollectionPage', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(FEATURES.map((x) => [x.menu, `/${x.slug}`]), 'MobileShopBill features')] })
     + header('features') + `
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>Everything a mobile shop needs, <span class="grad-text">in one app</span></h1><p class="lead">From buying a used phone at the counter to the month-end report for your CA.</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your free shop ${icon('arrow-right')}</a></div></div></section>
 <section style="padding-top:40px"><div class="wrap"><div class="bento">
@@ -344,7 +379,7 @@ ${band()}
 // ---------------------------------------------------------------- solutions (who it is for)
 for (const x of SOLUTIONS) {
   const trail = [['Home', '/'], ['Solutions', '/solutions'], [x.menu, `/${x.slug}`]];
-  const html = head({ title: x.title, description: x.description, path: `/${x.slug}`, ld: [ORG, APPLD, crumbsLd(trail), faqLd(x.faq)], image: x.shot })
+  const html = head({ title: x.title, description: x.description, path: `/${x.slug}`, ld: [ORG, APPLD, crumbsLd(trail), faqLd(x.faq)], image: x.shot, page: { audience: { '@type': 'BusinessAudience', audienceType: x.menu, geographicArea: { '@type': 'Country', name: 'India' } } } })
     + header('solutions') + `
 <section class="phero">
   <div class="wrap">
@@ -357,6 +392,7 @@ for (const x of SOLUTIONS) {
 </section>
 <section><div class="wrap"><div class="bento">${x.points.map(([t, list]) => `<div class="card span-2 half reveal"><h3 style="margin-top:0">${esc(t)}</h3>${ticks(list)}</div>`).join('')}</div></div></section>
 ${faqBlock(x.faq, 'Common questions')}
+${guideCards(x.slug)}
 ${x.related ? `<section class="alt"><div class="wrap"><div class="sec-head reveal"><span class="eyebrow">Related</span><h2>Works together with</h2></div><div class="bento">${x.related.map((r) => featureCard(F[r], { cls: 'span-2 half' })).join('')}</div></div></section>` : ''}
 ${band()}
 ` + footer();
@@ -365,7 +401,7 @@ ${band()}
 {
   const trail = [['Home', '/'], ['Solutions', '/solutions']];
   const list = [...SOLUTIONS, F['mobile-accessories-billing'], F['mobile-repair-shop-software'], F['second-hand-mobile-purchase']];
-  const html = head({ title: 'Billing Software for Mobile, Accessories, Laptop & Electronics Shops', description: 'One app for every gadget shop: mobile shops, used-phone dealers, accessories, repair, laptop & computer, electronics shops and wholesalers.', path: '/solutions', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(list.map((x) => [x.menu, `/${x.slug}`]))] })
+  const html = head({ title: 'Billing Software for Mobile, Accessories, Laptop & Electronics Shops', description: 'One app for every gadget shop: mobile shops, used-phone dealers, accessories, repair, laptop & computer, electronics shops and wholesalers.', path: '/solutions', pageType: 'CollectionPage', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(list.map((x) => [x.menu, `/${x.slug}`]), 'Billing software by type of shop')] })
     + header('solutions') + `
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>One app for <span class="grad-text">every gadget shop</span></h1><p class="lead">Phones by IMEI, laptops and electronics by serial number, accessories by quantity, all with GST bills, ledgers and real profit.</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your free shop ${icon('arrow-right')}</a></div></div></section>
 <section style="padding-top:40px"><div class="wrap"><div class="bento">${list.map((x) => featureCard(x, { cls: 'span-2 half' })).join('')}</div></div></section>
@@ -377,7 +413,7 @@ ${band()}
 // ---------------------------------------------------------------- download / install
 {
   const trail = [['Home', '/'], ['Download', '/download']];
-  const html = head({ title: DOWNLOAD.title, description: DOWNLOAD.description, path: '/download', ld: [ORG, APPLD, crumbsLd(trail), faqLd(DOWNLOAD.faq)], image: 'mobile-dashboard' })
+  const html = head({ title: DOWNLOAD.title, description: DOWNLOAD.description, path: '/download', ld: [ORG, APPLD, crumbsLd(trail), faqLd(DOWNLOAD.faq), howToLd('How to install the MobileShopBill app', DOWNLOAD.description, DOWNLOAD.steps, { totalTime: 'PT1M', image: `${SITE}/assets/shots/mobile-dashboard.webp` })], image: 'mobile-dashboard' })
     + header('download') + `
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>${esc(DOWNLOAD.h1)}</h1><p class="lead">${esc(DOWNLOAD.lead)}</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">${icon('download')} Open &amp; install the app</a></div></div></section>
 <section style="padding-top:32px"><div class="wrap"><div class="steps">${DOWNLOAD.steps.map(([t, list]) => `<div class="card reveal"><span class="badge-ic">${icon(/iPhone/.test(t) ? 'smartphone' : /Windows/.test(t) ? 'monitor' : 'tablet-smartphone')}</span><h3>${esc(t)}</h3><ol class="prose" style="padding-left:18px;margin:10px 0 0;font-size:15px">${list.map((li) => `<li>${esc(li)}</li>`).join('')}</ol></div>`).join('')}</div></div></section>
@@ -390,7 +426,7 @@ ${band()}
 
 // ---------------------------------------------------------------- Hindi / Gujarati
 for (const L of Object.values(LANG)) {
-  const html = head({ title: L.title, description: L.description, path: L.path, lang: L.lang, alternates: HOME_ALTS, ld: [ORG, { ...APPLD, inLanguage: L.lang }, faqLd(L.faq)] })
+  const html = head({ title: L.title, description: L.description, path: L.path, lang: L.lang, alternates: HOME_ALTS, ld: [ORG, APPLD, faqLd(L.faq)], page: { translationOfWork: { '@id': `${url('/')}#page` } } })
     + header('home') + `
 <section class="hero" lang="${L.lang.slice(0, 2)}">
   <div class="wrap">
@@ -440,7 +476,7 @@ ${band()}
 // ---------------------------------------------------------------- guides
 {
   const trail = [['Home', '/'], ['Guides', '/guides']];
-  const html = head({ title: 'Guides for Mobile Shop Owners – Billing, GST, Stock & Used Phones', description: 'Free guides for mobile shop owners: checking used phones before buying, GST on mobile phones, and stock management with IMEI tracking.', path: '/guides', ld: [ORG, crumbsLd(trail), itemListLd(GUIDES.map((g) => [g.h1, `/guides/${g.slug}`]))] })
+  const html = head({ title: 'Guides for Mobile Shop Owners – Billing, GST, Stock & Used Phones', description: 'Free guides for mobile shop owners: checking used phones before buying, GST on mobile phones, and stock management with IMEI tracking.', path: '/guides', pageType: 'CollectionPage', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(GUIDES.map((g) => [g.h1, `/guides/${g.slug}`]), 'Guides for mobile shop owners')], page: { about: KNOWS_ABOUT.slice(0, 8).map((name) => ({ '@type': 'Thing', name })) } })
     + header('guides') + `
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>Guides for mobile shop owners</h1><p class="lead">Practical, plain-language guides to run a safer and more profitable phone shop.</p></div></section>
 <section style="padding-top:32px"><div class="wrap"><div class="bento">${GUIDES.map((g) => `<a class="card span-2 half reveal" href="/guides/${g.slug}"><span class="badge-ic">${icon('book-open')}</span><h3>${esc(g.h1)}</h3><p>${esc(g.description)}</p><span class="more">${esc(g.read)} ${icon('arrow-right')}</span></a>`).join('')}</div></div></section>
@@ -451,11 +487,21 @@ ${band()}
   for (const g of GUIDES) {
     const p = `/guides/${g.slug}`;
     const t = [...trail, [g.h1.split(':')[0], p]];
-    const article = { '@type': 'Article', headline: g.h1, description: g.description, datePublished: CONFIG.updated, dateModified: CONFIG.updated, author: { '@id': `${SITE}/#org` }, publisher: { '@id': `${SITE}/#org` }, mainEntityOfPage: url(p), image: `${SITE}/assets/og.png`, inLanguage: 'en-IN' };
-    const html = head({ title: g.title, description: g.description, path: p, type: 'article', ld: [ORG, crumbsLd(t), article] })
+    const body = fill(g.body);
+    const article = {
+      '@type': 'Article', headline: g.h1.slice(0, 110), description: g.description, articleSection: 'Guides', inLanguage: 'en-IN',
+      datePublished: CONFIG.launched, dateModified: CONFIG.updated, wordCount: words(body), isAccessibleForFree: true,
+      author: { '@type': 'Organization', '@id': `${SITE}/#org`, name: NAME, url: `${SITE}/` }, publisher: { '@id': `${SITE}/#org` },
+      mainEntityOfPage: { '@id': `${url(p)}#page` }, isPartOf: { '@id': `${url('/guides')}#page` },
+      image: [{ '@type': 'ImageObject', url: `${SITE}/assets/og.png`, width: 1200, height: 630 }, { '@type': 'ImageObject', url: `${SITE}/assets/shots/dashboard.webp`, width: 1600, height: 1000 }],
+      ...(KEYWORDS[p] ? { keywords: KEYWORDS[p].join(', '), about: KEYWORDS[p].slice(0, 2).map((name) => ({ '@type': 'Thing', name })) } : {}),
+      mentions: [{ '@id': `${SITE}/#app` }, ...(GUIDE_LINKS[g.slug] || []).map((sl) => ({ '@type': 'WebPage', name: F[sl].menu, url: url(`/${sl}`) }))],
+    };
+    const html = head({ title: g.title, description: g.description, path: p, type: 'article', ld: [ORG, APPLD, crumbsLd(t), article] })
       + header('guides') + `
 <section class="phero"><div class="wrap">${crumbs(t)}<h1>${esc(g.h1)}</h1><p class="lead">${esc(g.lead)}</p><p class="meta">${esc(g.read)} · Updated ${new Date(CONFIG.updated).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</p></div></section>
-<section style="padding-top:24px"><div class="wrap"><article class="prose">${fill(g.body)}</article></div></section>
+<section style="padding-top:24px"><div class="wrap"><article class="prose">${body}</article></div></section>
+${GUIDE_LINKS[g.slug] ? `<section class="alt"><div class="wrap"><div class="sec-head reveal"><span class="eyebrow">In the app</span><h2>Do this in MobileShopBill</h2></div><div class="bento">${GUIDE_LINKS[g.slug].map((sl) => featureCard(F[sl], { cls: 'span-2 half' })).join('')}</div></div></section>` : ''}
 ${band('Keep clean records for every phone', 'MobileShopBill saves the IMEI, cost, seller ID and bill of every handset, free for your shop.')}
 ` + footer();
     write(p, html, { priority: '0.6' });
@@ -465,7 +511,7 @@ ${band('Keep clean records for every phone', 'MobileShopBill saves the IMEI, cos
 // ---------------------------------------------------------------- about, contact, legal
 const simple = (key, p, meta, h1, lead, active) => {
   const t = [['Home', '/'], [h1.replace(/<[^>]+>/g, ''), p]];
-  const html = head({ title: meta.title, description: meta.description, path: p, ld: [ORG, crumbsLd(t)] }) + header(active) + `
+  const html = head({ title: meta.title, description: meta.description, path: p, pageType: key === 'about' ? 'AboutPage' : 'WebPage', ld: key === 'about' ? [ORG, APPLD, crumbsLd(t)] : [ORG, crumbsLd(t)], page: key === 'about' ? { mainEntity: { '@id': `${SITE}/#org` } } : { about: { '@id': `${SITE}/#org` } } }) + header(active) + `
 <section class="phero"><div class="wrap">${crumbs(t)}<h1>${h1}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div></section>
 <section style="padding-top:24px"><div class="wrap"><article class="prose">${fill(meta.body)}</article></div></section>
 ${key === 'about' ? band() : ''}
@@ -478,7 +524,7 @@ simple('terms', '/terms', TERMS, 'Terms of Service', `Last updated ${new Date(CO
 
 {
   const trail = [['Home', '/'], ['Contact', '/contact']];
-  const html = head({ title: 'Contact MobileShopBill – Help with Mobile Shop Billing Software', description: 'Get help with MobileShopBill: e-mail support, getting started and questions about billing, IMEI stock and GST for your mobile shop.', path: '/contact', ld: [ORG, crumbsLd(trail), { '@type': 'ContactPage', url: url('/contact'), about: { '@id': `${SITE}/#org` } }] })
+  const html = head({ title: 'Contact MobileShopBill – Help with Mobile Shop Billing Software', description: 'Get help with MobileShopBill: e-mail support, getting started and questions about billing, IMEI stock and GST for your mobile shop.', path: '/contact', pageType: 'ContactPage', ld: [ORG, crumbsLd(trail)], page: { about: { '@id': `${SITE}/#org` }, mainEntity: { '@id': `${SITE}/#org` } } })
     + header('contact') + `
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>We’re here to help</h1><p class="lead">Questions about setting up your shop, moving from another software or a feature you need? Write to us.</p></div></section>
 <section style="padding-top:32px"><div class="wrap"><div class="contact">

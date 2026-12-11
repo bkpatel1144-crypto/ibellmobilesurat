@@ -25,7 +25,7 @@ const iconCache = {};
 function icon(name, cls = 'ic') {
   if (!iconCache[name]) {
     const src = fs.readFileSync(path.join(root, 'node_modules/lucide-react/dist/esm/icons', `${name}.mjs`), 'utf8');
-    const nodes = [...src.matchAll(/\["(\w+)", \{([^}]*)\}\]/g)].map(([, tag, attrs]) => {
+    const nodes = [...src.matchAll(/\[\s*"(\w+)",\s*\{([^}]*)\}\s*\]/g)].map(([, tag, attrs]) => {
       const a = [...attrs.matchAll(/(\w+): "([^"]*)"/g)].filter(([, k]) => k !== 'key').map(([, k, v]) => `${k}="${v}"`).join(' ');
       return `<${tag} ${a}/>`;
     });
@@ -139,7 +139,7 @@ function header(active) {
     </nav>
     <div class="actions">
       <a class="btn btn-ghost signin" href="${APP}">Sign in</a>
-      <a class="btn btn-dark" href="${APP}">Start free</a>
+      <a class="btn btn-dark" href="${APP}">Get started</a>
       <button class="btn burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="top">${icon('menu')}</button>
     </div>
   </div>
@@ -153,7 +153,7 @@ function footer() {
 <footer class="foot">
   <div class="wrap">
     <div class="foot-grid">
-      <div class="about"><img src="/brand/logo-360.png" alt="${NAME}" width="360" height="90" loading="lazy"><p>Billing, IMEI / serial stock and accounts software for mobile, accessories, repair, laptop and electronics shops. Free during launch.</p><p class="langs"><a href="/" hreflang="en-IN">English</a> · <a href="/hi" hreflang="hi-IN" lang="hi">हिन्दी</a> · <a href="/gu" hreflang="gu-IN" lang="gu">ગુજરાતી</a></p></div>
+      <div class="about"><img src="/brand/logo-360.png" alt="${NAME}" width="360" height="90" loading="lazy"><p>Billing, IMEI / serial stock and accounts software for mobile, accessories, repair, laptop and electronics shops. Your data is fully secure.</p><p class="langs"><a href="/" hreflang="en-IN">English</a> · <a href="/hi" hreflang="hi-IN" lang="hi">हिन्दी</a> · <a href="/gu" hreflang="gu-IN" lang="gu">ગુજરાતી</a></p></div>
       ${col('Features', [['/features', 'All features'], ...FEATURES.map((f) => [`/${f.slug}`, f.menu])])}
       ${col('Solutions', [['/solutions', 'All solutions'], ...SOLUTIONS.map((x) => [`/${x.slug}`, x.menu]), ['/download', 'Download the app']])}
       ${col('Guides', [['/guides', 'All guides'], ...GUIDES.slice(0, 8).map((g) => [`/guides/${g.slug}`, g.h1.split(':')[0]])])}
@@ -184,6 +184,21 @@ function footer() {
   var on=function(){t.classList.toggle('scrolled',scrollY>8)};on();addEventListener('scroll',on,{passive:true});
   b.addEventListener('click',function(){var o=t.classList.toggle('open');b.setAttribute('aria-expanded',o)});
   document.addEventListener('click',function(e){t.querySelectorAll('details[open]').forEach(function(d){if(!d.contains(e.target))d.removeAttribute('open')})});
+  // cursor follower: only with a mouse (hover + fine pointer), never on phones/tablets, off for reduced motion
+  if(matchMedia('(hover: hover) and (pointer: fine)').matches&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    var ring=document.createElement('div'),glow=document.createElement('div'),x=0,y=0,rx=0,ry=0,gx=0,gy=0,raf=0,seen=0;
+    ring.className='cursor-ring away';glow.className='cursor-glow away';ring.setAttribute('aria-hidden','true');glow.setAttribute('aria-hidden','true');
+    document.body.appendChild(glow);document.body.appendChild(ring);
+    var tick=function(){rx+=(x-rx)*.22;ry+=(y-ry)*.22;gx+=(x-gx)*.08;gy+=(y-gy)*.08;
+      ring.style.transform='translate3d('+rx+'px,'+ry+'px,0)';glow.style.transform='translate3d('+gx+'px,'+gy+'px,0)';
+      raf=Math.abs(x-rx)+Math.abs(y-ry)+Math.abs(x-gx)+Math.abs(y-gy)>.4?requestAnimationFrame(tick):0};
+    addEventListener('mousemove',function(e){x=e.clientX;y=e.clientY;if(!seen){seen=1;rx=gx=x;ry=gy=y}
+      ring.classList.remove('away');glow.classList.remove('away');
+      ring.classList.toggle('hover',!!(e.target.closest&&e.target.closest('a,button,summary,[role=button],input,select,textarea,label')));
+      if(!raf)raf=requestAnimationFrame(tick)},{passive:true});
+    document.documentElement.addEventListener('mouseleave',function(){ring.classList.add('away');glow.classList.add('away')});
+    addEventListener('mousedown',function(){ring.classList.add('down')});addEventListener('mouseup',function(){ring.classList.remove('down')});
+  }
   if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{rootMargin:'0px 0px -8% 0px'});document.querySelectorAll('.reveal').forEach(function(el){io.observe(el)})}else{document.querySelectorAll('.reveal').forEach(function(el){el.classList.add('in')})}
 })();
 </script>
@@ -217,10 +232,10 @@ const APPLD = {
   availableOnDevice: ['Smartphone', 'Tablet', 'Desktop'], installUrl: `${SITE}/download`, downloadUrl: `${SITE}/app/`,
   inLanguage: 'en-IN', publisher: { '@id': `${SITE}/#org` }, image: `${SITE}/assets/shots/dashboard.webp`,
   screenshot: ['dashboard', 'new-sale', 'stock', 'analysis', 'invoice'].map((n) => `${SITE}/assets/shots/${n}.webp`),
-  offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR', availability: 'https://schema.org/InStock', description: 'Free during launch', url: `${SITE}/pricing` },
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR', availability: 'https://schema.org/InStock', description: 'Launch plan: the full app with every feature, no card needed', url: `${SITE}/pricing` },
   audience: { '@type': 'BusinessAudience', audienceType: 'Mobile phone, accessories, repair, laptop and electronics shops' },
   featureList: [...FEATURES.map((f) => f.menu), 'Staff roles & activity log', 'Works offline', 'Installable app (PWA)', 'Excel & PDF exports'],
-  keywords: KEYWORDS['/'].join(', '), isAccessibleForFree: true, countriesSupported: 'IN',
+  keywords: KEYWORDS['/'].join(', '), countriesSupported: 'IN',
   permissions: 'Camera (optional, for barcode scanning); location (optional)', softwareHelp: { '@type': 'CreativeWork', url: `${SITE}/guides` },
 };
 // How-to: name + steps [[title, text | [sub-steps]]]. Sub-step lists become HowToSection.
@@ -235,8 +250,22 @@ const faqLd = (faq) => ({ '@type': 'FAQPage', mainEntity: faq.map(([q, a]) => ({
 const crumbsLd = (items) => ({ '@type': 'BreadcrumbList', itemListElement: items.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, item: url(p) })) });
 const crumbs = (items) => `<nav class="crumbs" aria-label="Breadcrumb">${items.map(([n, p], i) => (i < items.length - 1 ? `<a href="${p}">${esc(n)}</a><span aria-hidden="true">/</span>` : `<span aria-current="page">${esc(n)}</span>`)).join('')}</nav>`;
 const faqBlock = (faq, title = 'Questions shop owners ask') => `<section${''}><div class="wrap"><div class="sec-head reveal"><span class="eyebrow">FAQ</span><h2>${title}</h2></div><div class="faq reveal">${faq.map(([q, a], i) => `<details${i === 0 ? ' open' : ''}><summary>${esc(q)}</summary><div>${esc(a)}</div></details>`).join('')}</div></div></section>`;
-const band = (h = 'Start billing in your shop today', p = 'Sign in with Google or your mobile number, name your shop and make your first bill. Free, no card needed.') =>
-  `<section><div class="wrap"><div class="band reveal"><h2>${h}</h2><p>${p}</p><div class="cta"><a class="btn btn-lg btn-light" href="${APP}">Create your free shop ${icon('arrow-right')}</a><a class="btn btn-lg btn-outline" href="/features">See all features</a></div></div></div></section>`;
+const band = (h = 'Start billing in your shop today', p = 'Sign in with Google or your mobile number, name your shop and make your first bill. No card needed, and your data stays fully secure.') =>
+  `<section><div class="wrap"><div class="band reveal"><h2>${h}</h2><p>${p}</p><div class="cta"><a class="btn btn-lg btn-light" href="${APP}">Create your shop ${icon('arrow-right')}</a><a class="btn btn-lg btn-outline" href="/features">See all features</a></div></div></div></section>`;
+// Security highlight (home page). Keep every claim true: HTTPS + Google Cloud encryption at rest,
+// Firestore in asia-south1 (Mumbai), per-shop security rules, staff permissions, activity log, backup/export.
+const SECURITY_POINTS = [
+  ['lock-keyhole', 'Encrypted, always', 'Every bill, IMEI and payment travels over an encrypted connection and is stored encrypted.'],
+  ['server', 'Stored in India', 'Your records live on Google Cloud (Firebase) servers in Mumbai, India.'],
+  ['shield-check', 'Private to your shop', 'Security rules check every request. Only the people your shop adds can open your data.'],
+  ['user-check', 'You control your staff', 'Choose who can delete bills, see profit or open bank accounts. Remove a person in one tap.'],
+  ['file-clock', 'Every change recorded', 'The activity log shows who created, edited or deleted what, and when.'],
+  ['database-backup', 'Backup anytime', 'Download a full backup or export to Excel and PDF whenever you like. Your data is yours.'],
+];
+const SECURITY = `<section id="security"><div class="wrap"><div class="secure reveal">
+  <div class="secure-head"><span class="secure-badge">${icon('shield-check')}</span><span class="eyebrow">Security first</span><h2>Your data is <span class="hl">fully secure</span></h2><p>Your stock, customers and profit are your business secrets. MobileShopBill keeps them encrypted, private to your shop and always in your hands.</p></div>
+  <div class="secure-grid">${SECURITY_POINTS.map(([ic, t, d]) => `<div class="secure-item"><span class="secure-ic">${icon(ic)}</span><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}</div>
+</div></div></section>`;
 const ticks = (list) => `<ul class="ticks">${list.map((t) => `<li>${icon('circle-check')}<span>${esc(t)}</span></li>`).join('')}</ul>`;
 const featureCard = (f, { cls = 'span-2', peek = false, dark = false } = {}) =>
   `<a class="card ${cls}${dark ? ' dark' : ''} reveal" href="/${f.slug}"><span class="badge-ic">${icon(f.icon)}</span><h3>${esc(f.menu)}</h3><p>${esc(f.description.split('. ')[0])}.</p>${peek ? `<div class="peek">${img(f.shot)}</div>` : `<span class="more">Learn more ${icon('arrow-right')}</span>`}</a>`;
@@ -254,16 +283,16 @@ const guideCards = (slug) => {
 // ---------------------------------------------------------------- home
 {
   const [imei, used, gst, stock, acc, rep, accounts] = FEATURES;
-  const html = head({ title: HOME.title, description: HOME.description, path: '/', ld: [ORG, APPLD, faqLd(HOME.faq), itemListLd([...FEATURES, ...SOLUTIONS].map((x) => [x.menu, `/${x.slug}`]), 'Features and solutions'), howToLd('How to start billing in your shop with MobileShopBill', 'Create a free shop and make your first IMEI bill in about a minute.', [['Sign in', 'Use your Google account or your mobile number with an OTP.'], ['Create your shop', 'Enter your shop name, city and GSTIN (optional). Add your current phones as opening stock.'], ['Start billing', 'Scan an IMEI, take payment and share the bill on WhatsApp.']], { totalTime: 'PT2M', estimatedCost: { '@type': 'MonetaryAmount', currency: 'INR', value: '0' } })], alternates: HOME_ALTS, page: { mainEntity: { '@id': `${SITE}/#app` }, workTranslation: Object.values(LANG).map((L) => ({ '@id': `${url(L.path)}#page` })) } })
+  const html = head({ title: HOME.title, description: HOME.description, path: '/', ld: [ORG, APPLD, faqLd(HOME.faq), itemListLd([...FEATURES, ...SOLUTIONS].map((x) => [x.menu, `/${x.slug}`]), 'Features and solutions'), howToLd('How to start billing in your shop with MobileShopBill', 'Create your shop and make your first IMEI bill in about a minute.', [['Sign in', 'Use your Google account or your mobile number with an OTP.'], ['Create your shop', 'Enter your shop name, city and GSTIN (optional). Add your current phones as opening stock.'], ['Start billing', 'Scan an IMEI, take payment and share the bill on WhatsApp.']], { totalTime: 'PT2M', estimatedCost: { '@type': 'MonetaryAmount', currency: 'INR', value: '0' } })], alternates: HOME_ALTS, page: { mainEntity: { '@id': `${SITE}/#app` }, workTranslation: Object.values(LANG).map((L) => ({ '@id': `${url(L.path)}#page` })) } })
     + header('home') + `
 <section class="hero">
   <div class="wrap">
     <div class="hero-in">
-      <a class="pill" href="/pricing"><em>Free</em> Full app free for every mobile shop during launch ${icon('chevron-right', 'ic')}</a>
+      <a class="pill pill-secure" href="#security"><em>${icon('shield-check')}Secure</em> Your data is fully secure, encrypted and private to your shop ${icon('chevron-right', 'ic')}</a>
       <h1>Billing &amp; IMEI stock software <span class="grad-text">made for mobile shops</span></h1>
       <p class="lead">Sell phones with one scan, buy used phones with ID proof, make GST bills and always know your real profit. Also for accessories, repair, laptop and electronics shops. On your phone and your shop computer.</p>
-      <div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your free shop ${icon('arrow-right')}</a><a class="btn btn-lg" href="#features">See how it works</a></div>
-      <div class="fine"><span>${icon('circle-check')}No card needed</span><span>${icon('circle-check')}Sign in with Google or mobile OTP</span><span>${icon('circle-check')}Nothing to install</span></div>
+      <div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your shop ${icon('arrow-right')}</a><a class="btn btn-lg" href="#features">See how it works</a></div>
+      <div class="fine"><span class="ok">${icon('shield-check')}Data fully secure</span><span>${icon('circle-check')}Sign in with Google or mobile OTP</span><span>${icon('circle-check')}Nothing to install</span></div>
     </div>
     <div class="fade">${frame('dashboard', { eager: true, phone: 'mobile-dashboard' })}</div>
   </div>
@@ -271,7 +300,7 @@ const guideCards = (slug) => {
 <section style="padding-top:24px">
   <div class="wrap">
     <div class="facts reveal">
-      <div><b>₹0</b><span>Free during launch</span></div>
+      <div class="fact-secure"><b>${icon('shield-check')}Secure</b><span>Your data, private to your shop</span></div>
       <div><b>1 scan</b><span>To bill a phone by IMEI</span></div>
       <div><b>Every IMEI</b><span>Traced from purchase to sale</span></div>
       <div><b>Phone + PC</b><span>Works in any browser</span></div>
@@ -292,6 +321,7 @@ const guideCards = (slug) => {
     </div>
   </div>
 </section>
+${SECURITY}
 <section id="features" class="alt">
   <div class="wrap">
     <div class="sec-head reveal"><span class="eyebrow">Everything in one app</span><h2>Built around how a mobile shop really works</h2><p>Not general billing software with phones squeezed in. Every screen is made for phones, IMEIs, dealers and walk-in sellers.</p></div>
@@ -348,7 +378,7 @@ for (const f of FEATURES) {
     ${crumbs(trail)}
     <h1>${esc(f.h1)}</h1>
     <p class="lead">${esc(f.lead)}</p>
-    <div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Try it free ${icon('arrow-right')}</a><a class="btn btn-lg" href="/pricing">Pricing</a></div>
+    <div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Get started ${icon('arrow-right')}</a><a class="btn btn-lg" href="/pricing">Pricing</a></div>
     ${frame(f.shot, { eager: true })}
   </div>
 </section>
@@ -366,7 +396,7 @@ ${band()}
   const trail = [['Home', '/'], ['Features', '/features']];
   const html = head({ title: 'Features – Mobile Shop Billing, IMEI Stock, GST & Accounts', description: 'All MobileShopBill features: IMEI billing, used-phone purchase with ID proof, GST bills, stock audit, accessories, repairs, party ledger and profit reports.', path: '/features', pageType: 'CollectionPage', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(FEATURES.map((x) => [x.menu, `/${x.slug}`]), 'MobileShopBill features')] })
     + header('features') + `
-<section class="phero"><div class="wrap">${crumbs(trail)}<h1>Everything a mobile shop needs, <span class="grad-text">in one app</span></h1><p class="lead">From buying a used phone at the counter to the month-end report for your CA.</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your free shop ${icon('arrow-right')}</a></div></div></section>
+<section class="phero"><div class="wrap">${crumbs(trail)}<h1>Everything a mobile shop needs, <span class="grad-text">in one app</span></h1><p class="lead">From buying a used phone at the counter to the month-end report for your CA.</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your shop ${icon('arrow-right')}</a></div></div></section>
 <section style="padding-top:40px"><div class="wrap"><div class="bento">
 ${FEATURES.map((f, i) => featureCard(f, { cls: i < 2 ? 'span-3' : 'span-2 half', peek: i < 2 })).join('')}
 <div class="card span-2 half reveal"><span class="badge-ic">${icon('users')}</span><h3>Team &amp; roles</h3><p>Staff sign in with their own Gmail or mobile number. Owners choose permissions; an activity log shows who did what.</p></div>
@@ -388,7 +418,7 @@ for (const x of SOLUTIONS) {
     ${crumbs(trail)}
     <h1>${esc(x.h1)}</h1>
     <p class="lead">${esc(x.lead)}</p>
-    <div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Try it free ${icon('arrow-right')}</a><a class="btn btn-lg" href="/download">Get the app</a></div>
+    <div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Get started ${icon('arrow-right')}</a><a class="btn btn-lg" href="/download">Get the app</a></div>
     ${frame(x.shot, { eager: true })}
   </div>
 </section>
@@ -405,7 +435,7 @@ ${band()}
   const list = [...SOLUTIONS, F['mobile-accessories-billing'], F['mobile-repair-shop-software'], F['second-hand-mobile-purchase']];
   const html = head({ title: 'Billing Software for Mobile, Accessories, Laptop & Electronics Shops', description: 'One app for every gadget shop: mobile shops, used-phone dealers, accessories, repair, laptop & computer, electronics shops and wholesalers.', path: '/solutions', pageType: 'CollectionPage', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(list.map((x) => [x.menu, `/${x.slug}`]), 'Billing software by type of shop')] })
     + header('solutions') + `
-<section class="phero"><div class="wrap">${crumbs(trail)}<h1>One app for <span class="grad-text">every gadget shop</span></h1><p class="lead">Phones by IMEI, laptops and electronics by serial number, accessories by quantity, all with GST bills, ledgers and real profit.</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your free shop ${icon('arrow-right')}</a></div></div></section>
+<section class="phero"><div class="wrap">${crumbs(trail)}<h1>One app for <span class="grad-text">every gadget shop</span></h1><p class="lead">Phones by IMEI, laptops and electronics by serial number, accessories by quantity, all with GST bills, ledgers and real profit.</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your shop ${icon('arrow-right')}</a></div></div></section>
 <section style="padding-top:40px"><div class="wrap"><div class="bento">${list.map((x) => featureCard(x, { cls: 'span-2 half' })).join('')}</div></div></section>
 ${band()}
 ` + footer();
@@ -433,7 +463,7 @@ for (const L of Object.values(LANG)) {
 <section class="hero" lang="${L.lang.slice(0, 2)}">
   <div class="wrap">
     <div class="hero-in">
-      <a class="pill" href="/pricing"><em>Free</em> ${esc(L.pill)}</a>
+      <a class="pill pill-secure" href="/#security"><em>${icon('shield-check')}${esc(L.secure)}</em> ${esc(L.pill)}</a>
       <h1>${esc(L.h1)}</h1>
       <p class="lead">${esc(L.lead)}</p>
       <div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">${esc(L.cta)} ${icon('arrow-right')}</a><a class="btn btn-lg" href="/">${esc(L.more)}</a></div>
@@ -453,20 +483,21 @@ for (const L of Object.values(LANG)) {
 {
   const trail = [['Home', '/'], ['Pricing', '/pricing']];
   const faq = [
-    ['Is it really free?', 'Yes. Every feature is free for every shop during launch. No card, no trial timer.'],
-    ['Will it stay free?', 'We may add paid plans later for bigger shops or extra features. If we do, you will hear from us well in advance, and you can always export all your data.'],
+    ['What does the launch plan include?', 'Every feature, for every shop, at ₹0 a month during launch. No card, no trial timer.'],
+    ['Will the price change later?', 'We may add paid plans later for bigger shops or extra features. If we do, you will hear from us well in advance, and you can always export all your data.'],
+    ['Is my shop data secure?', 'Yes. Your data travels over an encrypted connection, is stored encrypted on Google Cloud servers in Mumbai, India, and only the people your shop adds can open it.'],
     ['Is there a limit on bills or phones?', 'No fixed limit during launch. We only step in if an account is misused.'],
     ['How many staff can I add?', 'Add the people who work in your shop. Each signs in with their own Gmail or mobile number.'],
   ];
-  const html = head({ title: 'Pricing – Free Mobile Shop Billing Software | MobileShopBill', description: 'MobileShopBill is free for every mobile shop during launch: IMEI billing, stock, GST bills, accessories, repairs, accounts, staff and exports, with no card needed.', path: '/pricing', ld: [ORG, APPLD, crumbsLd(trail), faqLd(faq)] })
+  const html = head({ title: 'Pricing – Mobile Shop Billing Software Plans | MobileShopBill', description: 'MobileShopBill pricing: the launch plan includes IMEI billing, stock, GST bills, accessories, repairs, accounts, staff and exports at ₹0 a month. No card needed.', path: '/pricing', ld: [ORG, APPLD, crumbsLd(trail), faqLd(faq)] })
     + header('pricing') + `
-<section class="phero"><div class="wrap">${crumbs(trail)}<h1>Simple pricing: <span class="grad-text">free</span></h1><p class="lead">The full app, free for every mobile shop while we launch. No card, no trial timer.</p></div></section>
+<section class="phero"><div class="wrap">${crumbs(trail)}<h1>Simple, honest <span class="grad-text">pricing</span></h1><p class="lead">The full app for every mobile shop on the launch plan. No card, no trial timer, and your data stays fully secure.</p></div></section>
 <section style="padding-top:32px"><div class="wrap"><div class="price-grid">
   <div class="card dark price reveal"><span class="eyebrow" style="color:#8fb3ff">Launch plan</span><h2 style="font-size:24px">Everything included</h2><div class="amt">₹0 <small>/ month</small></div><p>For new and used phone shops of any size.</p>
     ${ticks(['IMEI billing with barcode scan and Scan many', 'Used-phone purchase with seller ID proof', 'GST bills, GST report, sales & purchase registers', 'Stock, labels and stock audit', 'Accessories, repairs, returns', 'Party ledger, cash & bank, expenses, profit', 'Staff with roles and activity log'])}
-    <div class="cta" style="justify-content:flex-start"><a class="btn btn-lg btn-light" style="background:#fff;color:var(--navy);border:0" href="${APP}">Create your free shop ${icon('arrow-right')}</a></div></div>
-  <div class="card price reveal"><span class="eyebrow">Good to know</span><h2 style="font-size:24px">No catch</h2>
-    ${ticks(['Sign in with Google or mobile OTP', 'Works on phone, tablet and computer', 'Your data is yours: export to Excel / PDF anytime', 'Each shop’s data is kept private to its team', 'Advance notice before any future paid plan'])}
+    <div class="cta" style="justify-content:flex-start"><a class="btn btn-lg btn-light" style="background:#fff;color:var(--navy);border:0" href="${APP}">Create your shop ${icon('arrow-right')}</a></div></div>
+  <div class="card price reveal"><span class="eyebrow">Good to know</span><h2 style="font-size:24px">Your data is fully secure</h2>
+    ${ticks(['Encrypted connection and encrypted storage', 'Stored on Google Cloud servers in Mumbai, India', 'Each shop’s data is kept private to its team', 'Your data is yours: export to Excel / PDF anytime', 'Advance notice before any future paid plan'])}
   </div>
 </div></div></section>
 ${faqBlock(faq, 'Pricing questions')}
@@ -478,7 +509,7 @@ ${band()}
 // ---------------------------------------------------------------- guides
 {
   const trail = [['Home', '/'], ['Guides', '/guides']];
-  const html = head({ title: 'Guides for Mobile Shop Owners – Billing, GST, Stock & Used Phones', description: 'Free guides for mobile shop owners: checking used phones before buying, GST on mobile phones, and stock management with IMEI tracking.', path: '/guides', pageType: 'CollectionPage', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(GUIDES.map((g) => [g.h1, `/guides/${g.slug}`]), 'Guides for mobile shop owners')], page: { about: KNOWS_ABOUT.slice(0, 8).map((name) => ({ '@type': 'Thing', name })) } })
+  const html = head({ title: 'Guides for Mobile Shop Owners – Billing, GST, Stock & Used Phones', description: 'Practical guides for mobile shop owners: checking used phones before buying, GST on mobile phones, and stock management with IMEI tracking.', path: '/guides', pageType: 'CollectionPage', ld: [ORG, APPLD, crumbsLd(trail), itemListLd(GUIDES.map((g) => [g.h1, `/guides/${g.slug}`]), 'Guides for mobile shop owners')], page: { about: KNOWS_ABOUT.slice(0, 8).map((name) => ({ '@type': 'Thing', name })) } })
     + header('guides') + `
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>Guides for mobile shop owners</h1><p class="lead">Practical, plain-language guides to run a safer and more profitable phone shop.</p></div></section>
 <section style="padding-top:32px"><div class="wrap"><div class="bento">${GUIDES.map((g) => `<a class="card span-2 half reveal" href="/guides/${g.slug}"><span class="badge-ic">${icon('book-open')}</span><h3>${esc(g.h1)}</h3><p>${esc(g.description)}</p><span class="more">${esc(g.read)} ${icon('arrow-right')}</span></a>`).join('')}</div></div></section>
@@ -504,7 +535,7 @@ ${band()}
 <section class="phero"><div class="wrap">${crumbs(t)}<h1>${esc(g.h1)}</h1><p class="lead">${esc(g.lead)}</p><p class="meta">${esc(g.read)} · Updated ${new Date(CONFIG.updated).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</p></div></section>
 <section style="padding-top:24px"><div class="wrap"><article class="prose">${body}</article></div></section>
 ${GUIDE_LINKS[g.slug] ? `<section class="alt"><div class="wrap"><div class="sec-head reveal"><span class="eyebrow">In the app</span><h2>Do this in MobileShopBill</h2></div><div class="bento">${GUIDE_LINKS[g.slug].map((sl) => featureCard(F[sl], { cls: 'span-2 half' })).join('')}</div></div></section>` : ''}
-${band('Keep clean records for every phone', 'MobileShopBill saves the IMEI, cost, seller ID and bill of every handset, free for your shop.')}
+${band('Keep clean records for every phone', 'MobileShopBill saves the IMEI, cost, seller ID and bill of every handset, kept fully secure for your shop.')}
 ` + footer();
     write(p, html, { priority: '0.6' });
   }
@@ -531,7 +562,7 @@ simple('terms', '/terms', TERMS, 'Terms of Service', `Last updated ${new Date(CO
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>We’re here to help</h1><p class="lead">Questions about setting up your shop, moving from another software or a feature you need? Write to us.</p></div></section>
 <section style="padding-top:32px"><div class="wrap"><div class="contact">
   <a class="card reveal" href="mailto:${CONFIG.email}"><span class="badge-ic">${icon('mail')}</span><h3>E-mail support</h3><p>${CONFIG.email}<br>We usually reply within one working day.</p><span class="more">Write to us ${icon('arrow-right')}</span></a>
-  <a class="card reveal" href="${APP}"><span class="badge-ic">${icon('store')}</span><h3>Start your shop</h3><p>Sign in with Google or mobile OTP and create your shop in under a minute.</p><span class="more">Create free shop ${icon('arrow-right')}</span></a>
+  <a class="card reveal" href="${APP}"><span class="badge-ic">${icon('store')}</span><h3>Start your shop</h3><p>Sign in with Google or mobile OTP and create your shop in under a minute.</p><span class="more">Create your shop ${icon('arrow-right')}</span></a>
   <a class="card reveal" href="/guides"><span class="badge-ic">${icon('book-open')}</span><h3>Guides</h3><p>Used-phone checks, GST basics and stock tips for mobile shops.</p><span class="more">Read guides ${icon('arrow-right')}</span></a>
 </div></div></section>
 ` + footer();

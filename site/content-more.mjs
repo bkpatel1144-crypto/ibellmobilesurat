@@ -4,23 +4,24 @@
 // ---------------------------------------------------------------- solutions (industry & intent pages)
 export const SOLUTIONS = [
   {
-    slug: 'free-billing-software-for-mobile-shop',
-    icon: 'badge-indian-rupee',
-    menu: 'Free billing software',
-    short: 'Full app, ₹0, no card',
-    title: 'Free Billing Software for Mobile Shop – IMEI, GST & Stock (₹0)',
-    description: 'Free billing software for mobile shops: IMEI billing, GST invoices, used-phone purchase, accessories, stock and profit. No card, no trial limit. Phone & PC.',
-    h1: 'Free billing software for mobile shops, with nothing held back',
-    lead: 'Most “free” billing apps lock IMEI tracking, GST reports or staff behind a paid plan. MobileShopBill gives every shop the full app free while we launch.',
+    slug: 'secure-billing-software-for-mobile-shop',
+    icon: 'shield-check',
+    menu: 'Secure billing software',
+    short: 'Your data, fully secure',
+    title: 'Secure Billing Software for Mobile Shop – IMEI, GST & Stock',
+    description: 'Secure billing software for mobile shops: encrypted, private to your shop and stored in India. IMEI billing, GST invoices, used-phone purchase, stock and profit.',
+    h1: 'Secure billing software for mobile shops, with nothing held back',
+    lead: 'Your bills, IMEIs, customer details and profit are business secrets. MobileShopBill keeps them encrypted, private to your shop and always yours to export.',
     shot: 'dashboard',
     points: [
-      ['What you get free', ['IMEI / serial billing with barcode scan', 'Used-phone purchase with seller ID proof', 'GST invoices, GST report, sales & purchase registers', 'Accessories by quantity or serial', 'Stock audit, labels, repairs, returns', 'Party ledger, cash & bank, expenses, profit', 'Staff logins with permissions']],
-      ['Why it is free', ['We are launching and want mobile shops to use it every day and tell us what to improve.', 'If we add paid plans later, existing shops get advance notice and can always export their data.']],
+      ['Your data is fully secure', ['Encrypted connection (HTTPS) and encrypted storage on Google Cloud', 'Stored on servers in Mumbai, India', 'Each shop’s data is kept separate; only the people you add can open it', 'You choose what each staff member can see and do', 'Every change is recorded in the activity log', 'Export or back up everything to Excel or PDF anytime']],
+      ['Everything included', ['IMEI / serial billing with barcode scan', 'Used-phone purchase with seller ID proof', 'GST invoices, GST report, sales & purchase registers', 'Accessories by quantity or serial', 'Stock audit, labels, repairs, returns', 'Party ledger, cash & bank, expenses, profit', 'Staff logins with permissions']],
+      
     ],
     faq: [
       ['Is there a limit on bills, phones or staff?', 'No fixed limit during launch. We only act if an account is misused.'],
       ['Do I need to download anything?', 'No. It runs in the browser on Android, iPhone, Windows and Mac. You can install it to the home screen like an app from inside the browser.'],
-      ['Is free software safe for my data?', 'Each shop’s data is kept private to the people that shop adds, protected by Google’s Firebase security rules, and you can export everything to Excel or PDF anytime.'],
+      ['How is my shop data kept secure?', 'Your data travels over an encrypted connection and is stored encrypted on Google Cloud (Firebase) servers in Mumbai, India. Security rules keep each shop’s data private to the people that shop adds, and you can export everything to Excel or PDF anytime.'],
     ],
   },
   {
@@ -82,7 +83,7 @@ export const SOLUTIONS = [
     ],
     faq: [
       ['Laptops do not have an IMEI. Does that matter?', 'No. The IMEI field accepts any serial number, so laptops, tablets and other electronics are tracked by their serial just like phones are by IMEI.'],
-      ['Can I enter brands that are not phone brands?', 'Yes. Brand and model are free text: Dell, HP, Lenovo, Apple, Asus or anything else.'],
+      ['Can I enter brands that are not phone brands?', 'Yes. Brand and model can be any text you type: Dell, HP, Lenovo, Apple, Asus or anything else.'],
     ],
     related: ['electronics-shop-billing-software', 'mobile-shop-stock-management', 'gst-billing-software-for-mobile-shop'],
   },
@@ -111,8 +112,8 @@ export const SOLUTIONS = [
 
 // ---------------------------------------------------------------- download / install
 export const DOWNLOAD = {
-  title: 'Download MobileShopBill App – Android, iPhone & Windows (Free)',
-  description: 'Install the MobileShopBill billing app on Android, iPhone, iPad, Windows or Mac in seconds, straight from the browser. Free, small, and keeps working on a weak connection.',
+  title: 'Download MobileShopBill App – Android, iPhone & Windows',
+  description: 'Install the MobileShopBill billing app on Android, iPhone, iPad, Windows or Mac in seconds, straight from the browser. Small, secure, and keeps working on a weak connection.',
   h1: 'Get the MobileShopBill app',
   lead: 'No Play Store wait and no big download. Open MobileShopBill in your browser and install it to your home screen or desktop in two taps.',
   steps: [
@@ -195,13 +196,13 @@ export const MORE_GUIDES = [
 <h2>2. Location</h2>
 <p>Footfall matters more than size. Markets near colleges, bus stands and busy residential areas work well. Check nearby competition and rent against expected sales.</p>
 <h2>3. Registrations</h2>
-<ul><li><b>Shop & Establishment registration</b> under your state’s law (through the state labour department / local body)</li><li><b>Trade licence</b> from the municipal corporation, where required</li><li><b>GST registration</b>: required once turnover crosses the threshold for goods (₹40 lakh in most states, lower in some), and for some other cases. Many shops register early to claim input tax credit and to sell to businesses</li><li><b>Udyam (MSME) registration</b>: optional, free and useful for loans and schemes</li><li>A current account in the shop’s name and a UPI QR</li></ul>
+<ul><li><b>Shop & Establishment registration</b> under your state’s law (through the state labour department / local body)</li><li><b>Trade licence</b> from the municipal corporation, where required</li><li><b>GST registration</b>: required once turnover crosses the threshold for goods (₹40 lakh in most states, lower in some), and for some other cases. Many shops register early to claim input tax credit and to sell to businesses</li><li><b>Udyam (MSME) registration</b>: optional, no fee, and useful for loans and schemes</li><li>A current account in the shop’s name and a UPI QR</li></ul>
 <h2>4. Suppliers</h2>
 <p>Build relations with two or three distributors for new phones and accessories. For used phones, decide your buying process: checks, ID proof and price rules. Our <a href="/guides/check-used-phone-before-buying">used-phone checklist</a> helps.</p>
 <h2>5. Accessories</h2>
 <p>Tempered glass, covers, chargers, cables and earphones sell with almost every phone. Keep fast movers always in stock.</p>
 <h2>6. Billing and stock from day one</h2>
-<p>Start with proper bills and IMEI-wise stock from the first day. It costs nothing with <a href="/free-billing-software-for-mobile-shop">free billing software</a> and saves you from missing phones and guesswork later.</p>
+<p>Start with proper bills and IMEI-wise stock from the first day. With <a href="/secure-billing-software-for-mobile-shop">secure billing software</a> it takes minutes and saves you from missing phones and guesswork later.</p>
 <h2>7. Marketing</h2>
 <ul><li>Create a Google Business Profile with photos and timings</li><li>WhatsApp your bills and offers to customers</li><li>Ask happy customers for Google reviews</li></ul>
 `,
@@ -285,7 +286,7 @@ export const MORE_GUIDES = [
 <tr><td>Price</td><td>What is locked behind a paid plan?</td></tr></table>
 <h2>Try before you commit</h2>
 <p>Enter a week of real purchases and sales. If anything feels forced, the software was not made for phone shops.</p>
-<p>MobileShopBill was built for exactly this list, and it is <a href="/free-billing-software-for-mobile-shop">free during launch</a>.</p>
+<p>MobileShopBill was built for exactly this list, and it keeps <a href="/secure-billing-software-for-mobile-shop">your data fully secure</a>.</p>
 `,
   },
   {
@@ -301,7 +302,7 @@ export const MORE_GUIDES = [
 <ul><li><b>Stock goes wrong:</b> a sale typed in the bill but not removed from the stock sheet</li><li><b>No proper bills:</b> customers want a printed or WhatsApp bill with IMEI and warranty</li><li><b>Dues get lost:</b> part payments across sheets are hard to follow</li><li><b>Profit is a guess:</b> repairs and returns rarely make it into the calculation</li><li><b>Staff:</b> anyone can change anything, with no record</li><li><b>One computer:</b> you cannot check stock from home</li></ul>
 <h2>Signs it is time to switch</h2>
 <ul><li>More than 30 phones a month</li><li>More than one person billing</li><li>You buy used phones regularly</li><li>You have had a “missing phone” you could not explain</li></ul>
-<p>Switching takes an afternoon: add current stock as opening stock and parties with their balances. MobileShopBill also exports back to Excel anytime. <a href="/app">Start free</a>.</p>
+<p>Switching takes an afternoon: add current stock as opening stock and parties with their balances. MobileShopBill also exports back to Excel anytime. <a href="/app">Get started</a>.</p>
 `,
   },
   {
@@ -353,12 +354,13 @@ export const LANG = {
   hi: {
     lang: 'hi-IN',
     path: '/hi',
-    title: 'मोबाइल शॉप बिलिंग सॉफ्टवेयर (फ्री) – IMEI, स्टॉक, GST',
-    description: 'मोबाइल दुकान के लिए फ्री बिलिंग सॉफ्टवेयर: IMEI स्कैन से बिल, पुराने फोन की खरीद ID के साथ, GST बिल, एक्सेसरीज़, उधारी खाता और मुनाफ़ा।',
-    pill: 'लॉन्च के दौरान हर मोबाइल शॉप के लिए पूरा ऐप फ्री',
+    title: 'मोबाइल शॉप बिलिंग सॉफ्टवेयर (सुरक्षित) – IMEI, स्टॉक, GST',
+    description: 'मोबाइल दुकान के लिए सुरक्षित बिलिंग सॉफ्टवेयर: IMEI स्कैन से बिल, पुराने फोन की खरीद ID के साथ, GST बिल, एक्सेसरीज़, उधारी खाता और मुनाफ़ा।',
+    secure: 'सुरक्षित',
+    pill: 'आपका डेटा पूरी तरह सुरक्षित, एन्क्रिप्टेड और सिर्फ़ आपकी शॉप के लिए',
     h1: 'मोबाइल शॉप के लिए बिलिंग और IMEI स्टॉक सॉफ्टवेयर',
     lead: 'एक स्कैन में फोन का बिल बनाइए, पुराने फोन बेचने वाले की ID के साथ खरीदिए, GST बिल बनाइए और रोज़ का असली मुनाफ़ा देखिए। एक्सेसरीज़, रिपेयर, लैपटॉप और इलेक्ट्रॉनिक्स शॉप के लिए भी।',
-    cta: 'फ्री में अपनी शॉप बनाइए',
+    cta: 'अपनी शॉप बनाइए',
     fine: ['कार्ड की ज़रूरत नहीं', 'Google या मोबाइल OTP से लॉगिन', 'कुछ इंस्टॉल नहीं करना'],
     featuresTitle: 'मोबाइल शॉप का हर काम, एक ऐप में',
     features: [
@@ -371,7 +373,7 @@ export const LANG = {
     ],
     faqTitle: 'अक्सर पूछे जाने वाले सवाल',
     faq: [
-      ['क्या MobileShopBill सच में फ्री है?', 'हाँ। लॉन्च के दौरान हर शॉप को पूरा ऐप फ्री मिलता है, कार्ड की ज़रूरत नहीं।'],
+      ['क्या मेरा डेटा सुरक्षित है?', 'हाँ। डेटा एन्क्रिप्टेड कनेक्शन से जाता है और मुंबई, भारत में Google Cloud सर्वर पर एन्क्रिप्टेड रखा जाता है। आपकी शॉप का डेटा सिर्फ़ वही लोग देख सकते हैं जिन्हें आप जोड़ते हैं।'],
       ['क्या यह मोबाइल पर चलता है?', 'हाँ। Android, iPhone, टैबलेट और कंप्यूटर के ब्राउज़र में चलता है और होम स्क्रीन पर ऐप की तरह इंस्टॉल भी कर सकते हैं।'],
       ['क्या मेरा स्टाफ भी इस्तेमाल कर सकता है?', 'हाँ। स्टाफ को उनके Gmail या मोबाइल नंबर से जोड़ें और तय करें कि कौन क्या कर सकता है।'],
     ],
@@ -381,12 +383,13 @@ export const LANG = {
   gu: {
     lang: 'gu-IN',
     path: '/gu',
-    title: 'મોબાઇલ શોપ બિલિંગ સોફ્ટવેર (ફ્રી) – IMEI, સ્ટોક, GST',
-    description: 'મોબાઇલ દુકાન માટે ફ્રી બિલિંગ સોફ્ટવેર: IMEI સ્કેનથી બિલ, જૂના ફોનની ખરીદી ID સાથે, GST બિલ, એક્સેસરીઝ, ઉધાર ખાતું અને નફો.',
-    pill: 'લોન્ચ દરમિયાન દરેક મોબાઇલ શોપ માટે આખી એપ ફ્રી',
+    title: 'મોબાઇલ શોપ બિલિંગ સોફ્ટવેર (સુરક્ષિત) – IMEI, સ્ટોક, GST',
+    description: 'મોબાઇલ દુકાન માટે સુરક્ષિત બિલિંગ સોફ્ટવેર: IMEI સ્કેનથી બિલ, જૂના ફોનની ખરીદી ID સાથે, GST બિલ, એક્સેસરીઝ, ઉધાર ખાતું અને નફો.',
+    secure: 'સુરક્ષિત',
+    pill: 'તમારો ડેટા સંપૂર્ણ સુરક્ષિત, એન્ક્રિપ્ટેડ અને ફક્ત તમારી શોપ માટે',
     h1: 'મોબાઇલ શોપ માટે બિલિંગ અને IMEI સ્ટોક સોફ્ટવેર',
     lead: 'એક સ્કેનમાં ફોનનું બિલ બનાવો, જૂના ફોન વેચનારના ID પ્રૂફ સાથે ખરીદો, GST બિલ બનાવો અને રોજનો સાચો નફો જુઓ. એક્સેસરીઝ, રિપેર, લેપટોપ અને ઇલેક્ટ્રોનિક્સ શોપ માટે પણ.',
-    cta: 'ફ્રીમાં તમારી શોપ બનાવો',
+    cta: 'તમારી શોપ બનાવો',
     fine: ['કાર્ડની જરૂર નથી', 'Google અથવા મોબાઇલ OTPથી લોગિન', 'કંઈ ઇન્સ્ટોલ કરવાનું નથી'],
     featuresTitle: 'મોબાઇલ શોપનું દરેક કામ, એક જ એપમાં',
     features: [
@@ -399,7 +402,7 @@ export const LANG = {
     ],
     faqTitle: 'વારંવાર પૂછાતા પ્રશ્નો',
     faq: [
-      ['શું MobileShopBill ખરેખર ફ્રી છે?', 'હા. લોન્ચ દરમિયાન દરેક શોપને આખી એપ ફ્રી મળે છે, કાર્ડની જરૂર નથી.'],
+      ['શું મારો ડેટા સુરક્ષિત છે?', 'હા. ડેટા એન્ક્રિપ્ટેડ કનેક્શનથી જાય છે અને મુંબઈ, ભારતમાં Google Cloud સર્વર પર એન્ક્રિપ્ટેડ રાખવામાં આવે છે. તમારી શોપનો ડેટા ફક્ત તમે ઉમેરેલા લોકો જ જોઈ શકે છે.'],
       ['શું આ મોબાઇલ પર ચાલે છે?', 'હા. Android, iPhone, ટેબ્લેટ અને કમ્પ્યુટરના બ્રાઉઝરમાં ચાલે છે અને હોમ સ્ક્રીન પર એપની જેમ ઇન્સ્ટોલ પણ કરી શકો છો.'],
       ['શું મારો સ્ટાફ પણ વાપરી શકે?', 'હા. સ્ટાફને તેમના Gmail કે મોબાઇલ નંબરથી ઉમેરો અને નક્કી કરો કે કોણ શું કરી શકે.'],
     ],

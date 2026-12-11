@@ -109,6 +109,13 @@
           }
         ]
       }
+    ],
+    "redirects": [
+      {
+        "source": "/free-billing-software-for-mobile-shop",
+        "destination": "/secure-billing-software-for-mobile-shop",
+        "type": 301
+      }
     ]
   },
   "emulators": {

@@ -6,7 +6,7 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
 } from 'firebase/auth';
-import { Phone, KeyRound, ArrowLeft } from 'lucide-react';
+import { Phone, KeyRound, ArrowLeft, ShieldCheck } from 'lucide-react';
 import { auth } from '../firebase';
 import { normalizePhone } from '../lib/saas';
 
@@ -121,7 +121,7 @@ export default function Login() {
       <div className="auth-card glass--large page">
         <img src={`${import.meta.env.BASE_URL}brand/logo.png`} alt="MobileShopBill" className="auth-brand" width="280" height="70" />
         <p className="muted" style={{ textAlign: 'center', margin: '0 0 24px' }}>
-          {mode === 'otp' ? `Enter the OTP sent to ${normalizePhone(phone)}` : 'Sign in or create your shop - free'}
+          {mode === 'otp' ? `Enter the OTP sent to ${normalizePhone(phone)}` : 'Sign in or create your shop'}
         </p>
 
         {mode === 'start' && (
@@ -172,7 +172,9 @@ export default function Login() {
           </form>
         )}
 
-        <p className="xs muted" style={{ textAlign: 'center', margin: '20px 0 0', lineHeight: 1.5 }}>
+        <div className="auth-secure"><ShieldCheck size={15} aria-hidden="true" /> Your data is fully secure: encrypted and private to your shop</div>
+
+        <p className="xs muted" style={{ textAlign: 'center', margin: '14px 0 0', lineHeight: 1.5 }}>
           By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.
         </p>
       </div>

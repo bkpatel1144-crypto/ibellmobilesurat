@@ -189,7 +189,7 @@ function CreateShop({ lost, onDone, admin }) {
           <Store size={28} style={{ margin: '0 auto' }} />
           <h2 style={{ fontSize: 18, marginTop: 6 }}>Create your shop</h2>
           <p className="muted small" style={{ margin: '4px 0 0' }}>
-            {lost ? 'You are no longer on your old shop’s team. Create your own shop, or ask the owner to add you again.' : 'Takes 30 seconds. Free to use.'}
+            {lost ? 'You are no longer on your old shop’s team. Create your own shop, or ask the owner to add you again.' : 'Takes 30 seconds. Your data stays fully secure and private to your shop.'}
           </p>
         </div>
         <Field label="Shop name" required>

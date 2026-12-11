@@ -24,7 +24,7 @@ export const FEATURES = [
     menu: 'IMEI billing',
     short: 'Scan IMEI, bill in seconds',
     title: 'IMEI Billing Software for Mobile Shops – Scan & Bill in Seconds',
-    description: 'Bill phones by scanning the IMEI or barcode. Every bill records IMEI 1, IMEI 2 and serial number, so you can trace any phone you ever sold. Free for mobile shops.',
+    description: 'Bill phones by scanning the IMEI or barcode. Every bill records IMEI 1, IMEI 2 and serial number, so you can trace any phone you ever sold, with your data kept fully secure.',
     h1: 'IMEI billing software that bills a phone in one scan',
     lead: 'Scan the IMEI or barcode, and the phone, its cost and its warranty land on the bill. Every handset you sell stays traceable by IMEI for years.',
     shot: 'new-sale',
@@ -158,7 +158,7 @@ export const FEATURES = [
     icon: 'headphones',
     menu: 'Accessories',
     short: 'Chargers, covers, glass…',
-    title: 'Mobile Accessories Shop Billing & Stock Software – Free',
+    title: 'Mobile Accessories Shop Billing & Stock Software – Secure',
     description: 'Bill and track mobile accessories: tempered glass and covers by quantity, chargers and earbuds by serial number with warranty. Low-stock alerts and profit per item.',
     h1: 'Accessories, billed and tracked like phones',
     lead: 'Covers and tempered glass by quantity, chargers, earbuds and power banks by serial number with warranty, all on the same bill as the phone.',
@@ -233,10 +233,10 @@ export const FEATURES = [
 
 // ---------------------------------------------------------------- home
 export const HOME = {
-  title: 'Free Mobile Shop Billing Software – IMEI, GST & Stock | MobileShopBill',
-  description: 'Free billing software for mobile shops: IMEI billing, used-phone purchase with ID, GST bills, accessories, repairs, ledger and profit. Also for laptop & electronics shops.',
+  title: 'Mobile Shop Billing Software – IMEI, GST & Stock | MobileShopBill',
+  description: 'Secure billing software for mobile shops: IMEI billing, used-phone purchase with ID, GST bills, accessories, repairs, ledger and profit, for phone & laptop shops.',
   faq: [
-    ['Is MobileShopBill really free?', 'Yes. During launch every shop gets the full app free, with no card needed. If we ever add paid plans, we will tell you well in advance, and your data stays yours.'],
+    ['What does it cost?', 'During launch every shop gets the full app on the launch plan, with no card needed. If we ever add paid plans, we will tell you well in advance, and your data stays yours.'],
     ['Does it work on mobile?', 'Yes. MobileShopBill runs in the browser on any Android phone, iPhone, tablet or computer. Nothing to install. Add it to your home screen for one-tap opening.'],
     ['How do I sign in?', 'With your Google account or your mobile number and an OTP. No passwords to remember.'],
     ['Can my staff use it?', 'Yes. Add staff by their Gmail or mobile number. You choose what each person can do, like deleting bills, seeing profit or bank accounts, and every change is in the activity log.'],
@@ -355,8 +355,8 @@ export const ABOUT = {
 <li><b>Your data is yours.</b> Export everything to Excel or PDF, anytime.</li>
 <li><b>Works everywhere.</b> On the shop computer, your phone at home, or a tablet at the counter.</li>
 </ul>
-<h2>Free during launch</h2>
-<p>MobileShopBill is free for every shop while we grow. <a href="/app">Create your shop</a> in under a minute.</p>
+<h2>Your data is fully secure</h2>
+<p>Your data travels over an encrypted connection and is stored encrypted on Google Cloud servers in Mumbai, India. Only the people your shop adds can open it. <a href="/app">Create your shop</a> in under a minute.</p>
 `,
 };
 
@@ -405,11 +405,11 @@ export const PRIVACY = {
 
 export const TERMS = {
   title: 'Terms of Service – MobileShopBill',
-  description: 'The terms for using MobileShopBill, the free billing, IMEI stock and accounts software for mobile and electronics shops.',
+  description: 'The terms for using MobileShopBill, the billing, IMEI stock and accounts software for mobile and electronics shops.',
   body: `
 <p>These terms apply to your use of MobileShopBill (the website and the app). By creating a shop or using the app you agree to them.</p>
 <h2>The service</h2>
-<p>MobileShopBill is online software for mobile shops to record sales, purchases, stock, accounts and related information. It is currently offered free of charge. We may add paid plans in the future; if we do, we will give advance notice and you can choose whether to continue.</p>
+<p>MobileShopBill is online software for mobile shops to record sales, purchases, stock, accounts and related information. There is currently no charge for using it. We may add paid plans in the future; if we do, we will give advance notice and you can choose whether to continue.</p>
 <h2>Your account</h2>
 <ul>
 <li>You must give correct information and keep access to your Google account or mobile number secure.</li>

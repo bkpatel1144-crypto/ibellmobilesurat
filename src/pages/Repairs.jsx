@@ -226,7 +226,7 @@ function CompleteRepair({ repair, onClose }) {
   const paying = hasParty ? num(f.paid) : num(f.cost);
   const submit = async (e) => {
     e.preventDefault();
-    if (f.cost === '' || num(f.cost) < 0) return setError('Enter the repair cost (0 if it was free).');
+    if (f.cost === '' || num(f.cost) < 0) return setError('Enter the repair cost (0 if there was no charge).');
     if (!f.date) return setError('Enter the date it came back.');
     if (f.date > today()) return setError(`The date can't be in the future (${fmtDate(f.date)}).`);
     if (repair.sentDate && f.date < repair.sentDate) return setError(`It can't come back (${fmtDate(f.date)}) before it was sent (${fmtDate(repair.sentDate)}).`);
@@ -319,7 +319,7 @@ function EditRepair({ repair, onClose }) {
     e.preventDefault();
     if (!f.sentDate) return setError('Enter the date it was sent.');
     if (f.sentDate > today() || (done && f.doneDate > today())) return setError("Dates can't be in the future.");
-    if (done && (f.cost === '' || num(f.cost) < 0)) return setError('Enter the repair cost (0 if it was free).');
+    if (done && (f.cost === '' || num(f.cost) < 0)) return setError('Enter the repair cost (0 if there was no charge).');
     if (done && f.doneDate < f.sentDate) return setError(`It can't come back (${fmtDate(f.doneDate)}) before it was sent (${fmtDate(f.sentDate)}).`);
     setError('');
     setBusy(true);

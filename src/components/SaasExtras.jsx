@@ -77,7 +77,7 @@ export function SessionGuard({ children }) {
           <Ban size={34} style={{ margin: '0 auto 12px', color: 'var(--color-error)' }} />
           <h2 style={{ fontSize: 20 }}>{block.device ? 'This device is blocked' : 'This account is blocked'}</h2>
           <p className="muted small" style={{ margin: '10px 0 0' }}>
-            MobileShopBill has blocked {block.device ? 'this phone / computer' : 'your account'}.{b?.note ? ` Reason: ${b.note}.` : ''} Please contact support@mobileshopbill.com.
+            MobileShopBill has blocked {block.device ? 'this phone / computer' : 'your account'}.{b?.note ? ` Reason: ${b.note}.` : ''} Please contact panchanibhumit@gmail.com.
           </p>
           <p className="xs muted mono" style={{ marginTop: 12 }}>Device ID: {deviceId()}</p>
           <button type="button" className="btn" style={{ marginTop: 16 }} onClick={logout}><LogOut size={14} /> Sign out</button>

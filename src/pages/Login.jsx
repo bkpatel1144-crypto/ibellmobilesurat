@@ -4,10 +4,12 @@ import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
 } from 'firebase/auth';
 import { Phone, KeyRound, ArrowLeft, ShieldCheck } from 'lucide-react';
-import { auth } from '../firebase';
+import { auth, authSameOrigin } from '../firebase';
 import { normalizePhone } from '../lib/saas';
 
 const MESSAGES = {
@@ -21,6 +23,17 @@ const MESSAGES = {
   'auth/operation-not-allowed': 'This sign-in method is not switched on yet.',
   'auth/user-disabled': 'This account is disabled.',
 };
+const QUIET = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/redirect-cancelled-by-user']);
+
+// iPhone / iPad and the installed app handle pop-ups badly: go to Google in the same tab instead.
+// Only when sign-in runs on this site's own domain (see firebase.js), where the redirect is reliable.
+const preferRedirect = () =>
+  authSameOrigin &&
+  (window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true ||
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
 const human = (err) => MESSAGES[err?.code] || err?.message || 'Something went wrong. Try again.';
 
 function GoogleMark() {
@@ -48,6 +61,14 @@ export default function Login() {
   const verifier = useRef(null);
   const emulator = import.meta.env.VITE_USE_EMULATOR === 'true';
 
+  // back from Google after a redirect sign-in: show any error (success is picked up by AuthContext)
+  useEffect(() => {
+    if (!auth || !authSameOrigin) return;
+    getRedirectResult(auth).catch((err) => {
+      if (!QUIET.has(err?.code)) setError(human(err));
+    });
+  }, []);
+
   useEffect(
     () => () => {
       verifier.current?.clear?.();
@@ -62,9 +83,21 @@ export default function Login() {
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
-      await signInWithPopup(auth, provider);
+      if (preferRedirect()) {
+        await signInWithRedirect(auth, provider); // leaves the page
+        return;
+      }
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (err) {
+        if (err?.code === 'auth/popup-blocked' && authSameOrigin) {
+          await signInWithRedirect(auth, provider);
+          return;
+        }
+        throw err;
+      }
     } catch (err) {
-      if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') setError(human(err));
+      if (!QUIET.has(err?.code)) setError(human(err));
     } finally {
       setBusy('');
     }

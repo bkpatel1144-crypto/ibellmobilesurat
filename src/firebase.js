@@ -7,9 +7,16 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 
+// Google sign-in on the site's own domain: Firebase Hosting serves /__/auth/* on every site of the
+// project, so Safari / installed-app storage limits can't break the sign-in hand-off. Every host listed in
+// VITE_AUTH_SAME_ORIGIN_HOSTS must be an authorized domain in Firebase Authentication AND have
+// https://<host>/__/auth/handler as a redirect URI on the project's Google OAuth web client.
+const sameOriginHosts = (import.meta.env.VITE_AUTH_SAME_ORIGIN_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean);
+export const authSameOrigin = typeof window !== 'undefined' && sameOriginHosts.includes(window.location.hostname);
+
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  authDomain: authSameOrigin ? window.location.host : import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,

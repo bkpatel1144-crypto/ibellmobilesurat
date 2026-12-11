@@ -47,7 +47,7 @@ export default function TransferForm({ open, onClose, transfer = null }) {
   const opts = accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>);
   return (
     <Modal open onClose={onClose} title={transfer ? 'Edit transfer' : 'Transfer between accounts'} subtitle="Cash deposit, withdrawal or bank to bank">
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <div className="form-grid">
           <Field label="From">
             <select className="select" value={f.fromAccountId} onChange={(e) => setF({ ...f, fromAccountId: e.target.value })}>{opts}</select>
@@ -62,7 +62,7 @@ export default function TransferForm({ open, onClose, transfer = null }) {
             <input className="input num" type="number" min="0" step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
           </Field>
           <Field label="Date">
-            <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+            <input className="input" type="date" max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
           </Field>
         </div>
         <Field label="Note">

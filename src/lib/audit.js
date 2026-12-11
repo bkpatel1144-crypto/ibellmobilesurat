@@ -25,6 +25,11 @@ export function auditResult(audit, devices, rawDevices = devices) {
   const foundIds = new Map(); // deviceId → scan
   const extras = [];
   const extraCodes = new Set();
+  // accessories (#38): serial-tracked pieces are scanned like phones, others are counted by hand
+  const accExp = audit.accExpected || [];
+  const serialOwner = new Map();
+  for (const a of accExp) for (const sr of a.serials || []) serialOwner.set(normCode(sr), a.id);
+  const accScanned = new Map(); // accessory id → Set of scanned serials
   for (const s of audit.scans || []) {
     const code = normCode(s.code);
     const e = audit.expected.find((x) => matches(x, code));
@@ -32,11 +37,17 @@ export function auditResult(audit, devices, rawDevices = devices) {
       if (!foundIds.has(e.deviceId)) foundIds.set(e.deviceId, s);
       continue;
     }
+    if (serialOwner.has(code)) {
+      const set = accScanned.get(serialOwner.get(code)) || new Set();
+      set.add(code);
+      accScanned.set(serialOwner.get(code), set);
+      continue;
+    }
     if (extraCodes.has(code)) continue;
     extraCodes.add(code);
     const hit = devices.find((x) => x.imei === code || x.imei2 === code || (x.sn && x.sn.toLowerCase() === code));
-    // a privately sold phone is reported as "not in system" so the frozen report never reveals it
-    const d = hit && !hit.hidden ? hit : null;
+    // every bill is in the books now, so a phone sold on an old private bill shows as sold (#30)
+    const d = hit || null;
     extras.push({
       code: s.code,
       at: s.at,
@@ -61,10 +72,36 @@ export function auditResult(audit, devices, rawDevices = devices) {
     const d = status.get(e.deviceId);
     if (!d) missing.push({ ...e, note: 'Deleted from stock' });
     else if (d.status !== 'in_stock') {
-      soldDuring.push({ ...e, status: d.status, ref: d.status === 'sold' && !d.hidden ? d.saleNo || '' : '' });
+      soldDuring.push({ ...e, status: d.status, ref: d.status === 'sold' ? d.saleNo || '' : '' });
     } else missing.push(e);
   }
-  return { found, missing, soldDuring, extras };
+  const accessories = accExp.map((a) => {
+    const scanned = accScanned.get(a.id) || new Set();
+    const typed = audit.accCounts?.[a.id];
+    const counted = a.track === 'serial' ? scanned.size : typed === undefined || typed === null ? null : Number(typed);
+    return {
+      id: a.id,
+      name: a.name,
+      code: a.code || '',
+      track: a.track,
+      expected: a.qty,
+      counted,
+      diff: counted === null ? null : counted - a.qty,
+      missingSerials: a.track === 'serial' ? (a.serials || []).filter((sr) => !scanned.has(normCode(sr))) : [],
+    };
+  });
+  return { found, missing, soldDuring, extras, accessories };
+}
+
+/** The accessory snapshot an audit starts from: every accessory with its stock and in-stock serials. */
+export function accessorySnapshot(accessories, accStock) {
+  return accessories
+    .map((a) => {
+      const st = accStock?.get(a.id);
+      const serials = a.track === 'serial' && st ? [...st.serials.entries()].filter(([, v]) => v.count > 0).map(([k]) => k) : [];
+      return { id: a.id, name: a.name, code: a.code || '', track: a.track === 'serial' ? 'serial' : 'qty', qty: Math.max(0, st?.qty || 0), serials };
+    })
+    .filter((a) => a.qty > 0);
 }
 
 export const EXTRA_LABEL = {

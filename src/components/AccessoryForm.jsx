@@ -92,7 +92,7 @@ export default function AccessoryForm({ open, accessory, initialName = '', onClo
 
   return (
     <Modal open={open} onClose={() => onClose(null)} title={accessory ? `Edit ${accessory.name}` : 'New accessory'} subtitle={accessory?.code} size="wide">
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <datalist id="acc-brand-list">{brands.map((b) => <option key={b} value={b} />)}</datalist>
         <datalist id="acc-warranty-list">{WARRANTIES.map((w) => <option key={w} value={w} />)}</datalist>
         <div className="form-grid">
@@ -167,7 +167,7 @@ export default function AccessoryForm({ open, accessory, initialName = '', onClo
               <input className="input num" inputMode="decimal" value={f.openingCost} onChange={setAmt('openingCost')} />
             </Field>
             <Field label="As on">
-              <input className="input" type="date" value={f.openingDate} onChange={set('openingDate')} />
+              <input className="input" type="date" max={today()} value={f.openingDate} onChange={set('openingDate')} />
             </Field>
           </div>
         </div>
@@ -219,7 +219,7 @@ export function AdjustStock({ accessory, onClose }) {
 
   return (
     <Modal open={Boolean(accessory)} onClose={onClose} title="Adjust stock" subtitle={accessory && `${accessory.name} · ${st?.qty ?? 0} in stock`}>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <Segmented
           label="Direction"
           value={f.direction}
@@ -245,7 +245,7 @@ export function AdjustStock({ accessory, onClose }) {
             </select>
           </Field>
           <Field label="Date">
-            <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+            <input className="input" type="date" max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
           </Field>
         </div>
         {serial && f.direction === 'out' && st?.inStock?.length > 0 && (

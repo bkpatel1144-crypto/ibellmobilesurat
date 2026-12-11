@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Modal, Field, Segmented } from './ui';
-import { saveParty } from '../lib/db';
+import { Modal, Field, Segmented, useConfirm } from './ui';
+import { saveParty, deleteParty, partyInUse, phoneProblem } from '../lib/db';
+import { gstinProblem } from '../lib/gst';
 import { useToast } from '../context/ToastContext';
+import { useData } from '../context/DataContext';
 
 const blank = { name: '', phone: '', email: '', address: '', gstin: '', type: 'both', openingBalance: '', obSide: 'receive', notes: '' };
 
@@ -10,6 +12,12 @@ export default function PartyForm({ open, onClose, party, defaultType = 'both', 
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDialog, confirm] = useConfirm();
+  const data = useData();
+  // A party with no bills, payments or repairs can be removed from here (#15).
+  const canRemove = Boolean(party?.id) && data.can('deleteRecords') && !partyInUse(party.id, data.raw);
+  const phoneErr = phoneProblem(f.phone);
+  const gstinErr = gstinProblem(f.gstin);
 
   useEffect(() => {
     if (!open) return;
@@ -25,6 +33,9 @@ export default function PartyForm({ open, onClose, party, defaultType = 'both', 
   const submit = async (e) => {
     e.preventDefault();
     if (!f.name.trim()) return setError('Name is required.');
+    if (phoneErr) return setError(`Phone: ${phoneErr}`);
+    if (gstinErr) return setError(`GSTIN: ${gstinErr}`);
+    if (Number(f.openingBalance) < 0) return setError('Opening balance cannot be negative. Choose "To pay" instead.');
     setBusy(true);
     try {
       const ob = (Number(f.openingBalance) || 0) * (f.obSide === 'pay' ? -1 : 1);
@@ -38,9 +49,24 @@ export default function PartyForm({ open, onClose, party, defaultType = 'both', 
     }
   };
 
+  const remove = async () => {
+    const ok = await confirm({ title: `Delete ${party.name}?`, message: 'This party has no bills or payments. Deleting cannot be undone.', confirmText: 'Delete', danger: true });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await deleteParty(party.id, party.name, data.raw);
+      toast('Party deleted');
+      onClose({ deleted: true, id: party.id });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Modal open={open} onClose={() => onClose(null)} title={party ? 'Edit party' : 'New party'}>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <Field label="Party type">
           <Segmented
             label="Party type"
@@ -59,13 +85,15 @@ export default function PartyForm({ open, onClose, party, defaultType = 'both', 
             <input className="input" value={f.name} onChange={set('name')} autoFocus />
           </Field>
           <Field label="Phone">
-            <input className="input" value={f.phone} onChange={set('phone')} inputMode="tel" />
+            <input className="input" value={f.phone} onChange={set('phone')} inputMode="tel" maxLength={16} />
+            {f.phone && phoneErr && <div className="small warn-text">{phoneErr}</div>}
           </Field>
           <Field label="E-mail">
             <input className="input" value={f.email} onChange={set('email')} type="email" />
           </Field>
           <Field label="GSTIN">
-            <input className="input" value={f.gstin} onChange={set('gstin')} />
+            <input className="input" value={f.gstin} onChange={(e) => setF((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))} maxLength={15} />
+            {f.gstin && gstinErr && <div className="small warn-text">{gstinErr}</div>}
           </Field>
         </div>
         <Field label="Address">
@@ -87,10 +115,12 @@ export default function PartyForm({ open, onClose, party, defaultType = 'both', 
         </Field>
         {error && <div className="form-error">{error}</div>}
         <div className="modal-foot" style={{ marginTop: 0 }}>
+          {canRemove && <button type="button" className="btn btn-ghost" style={{ marginRight: 'auto', color: 'var(--color-status-urgent)' }} onClick={remove} disabled={busy}>Delete party</button>}
           <button type="button" className="btn btn-ghost" onClick={() => onClose(null)}>Cancel</button>
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save party'}</button>
         </div>
       </form>
+      {confirmDialog}
     </Modal>
   );
 }

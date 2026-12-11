@@ -8,6 +8,16 @@ import { IdProofView } from '../components/IdProof';
 import { money, num, fmtDate, cleanImei, deviceName, today } from '../lib/format';
 import { cleanSerial, serialHistory, warrantyEnd } from '../lib/accessories';
 
+/** Firestore time (or ISO text) → milliseconds; a write still on its way counts as "now". */
+const tsMs = (v) => {
+  if (v === undefined) return null;
+  if (v === null) return Date.now();
+  if (typeof v.toMillis === 'function') return v.toMillis();
+  if (typeof v.seconds === 'number') return v.seconds * 1000;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : t;
+};
+
 export default function Timeline() {
   const { imei: param } = useParams();
   const navigate = useNavigate();
@@ -64,6 +74,7 @@ export default function Timeline() {
       const line = p?.items.find((i) => i.deviceId === d.id);
       events.push({
         date: d.purchaseDate,
+        at: tsMs(p?.createdAt ?? d.createdAt),
         order: 0,
         icon: ShoppingBag,
         title: `Purchased from ${d.supplierName}`,
@@ -87,6 +98,7 @@ export default function Timeline() {
       for (const r of repairs.filter((x) => x.deviceId === d.id)) {
         events.push({
           date: r.sentDate,
+          at: tsMs(r.createdAt),
           order: 1,
           icon: Wrench,
           title: `Sent to repair · ${r.partyName || r.repairer || 'Repairer'}`,
@@ -109,6 +121,7 @@ export default function Timeline() {
         const current = d.status === 'sold' && d.saleId === s.id;
         events.push({
           date: s.date,
+          at: tsMs(s.createdAt),
           order: 3,
           icon: ShoppingCart,
           title: `Sold to ${s.customerName || 'customer'}`,
@@ -139,6 +152,7 @@ export default function Timeline() {
         const fromCustomer = x.kind === 'sale';
         events.push({
           date: x.date,
+          at: tsMs(x.createdAt),
           order: fromCustomer ? 4 : 2.5,
           icon: fromCustomer ? Undo2 : Redo2,
           title: fromCustomer ? `Returned by ${x.partyName || 'customer'} · back in stock` : `Returned to ${x.partyName || 'supplier'}`,
@@ -149,7 +163,8 @@ export default function Timeline() {
         });
       }
     }
-    events.sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.order - b.order);
+    // same day: the order things were entered (#14); the fixed order is only a fallback
+    events.sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.at != null && b.at != null ? a.at - b.at : 0) || a.order - b.order);
     return { recs, events };
   }, [imei, devices, repairs, sales, purchases, returns, canProfit]);
 

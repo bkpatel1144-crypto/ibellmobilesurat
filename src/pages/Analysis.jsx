@@ -7,6 +7,7 @@ import { DateRange, ExportButtons, PRESETS, defaultRange } from '../components/F
 import { MoneyBars, BarList } from '../components/Charts';
 import { money, num, round2, inRange, monthKey, fmtMonth, fmtDate, fmtDateShort, addDays, today, deviceName } from '../lib/format';
 import { accLines, lineQty } from '../lib/accessories';
+import { periodPnl } from '../lib/pnl';
 
 
 const pct = (a, b) => (b ? `${((a / b) * 100).toFixed(1)}%` : '0.0%');
@@ -16,29 +17,16 @@ export default function Analysis() {
   const [range, setRange] = useState(defaultRange);
 
   const r = useMemo(() => {
-    const S = sales.filter((s) => inRange(s.date, range.from, range.to));
-    const P = purchases.filter((p) => inRange(p.date, range.from, range.to));
-    const E = expenses.filter((e) => inRange(e.date, range.from, range.to));
-    const PAY = payments.filter((p) => inRange(p.date, range.from, range.to));
-    // returns land in the period they are made (as the GST credit / debit note does)
-    const SR = returns.filter((x) => x.kind === 'sale' && inRange(x.date, range.from, range.to));
-    const PR = returns.filter((x) => x.kind === 'purchase' && inRange(x.date, range.from, range.to));
+    // one P&L formula for the whole app (lib/pnl.js) - the Dashboard shows the same numbers
+    // returns land in the period they are made (as the GST credit / debit note does); nothing after today counts
+    const pl = periodPnl({ sales, purchases, expenses, returns, stockAdjustments }, range.from, range.to);
+    const { S, P, E, SR, PR, ADJ, grossSales, salesReturns, revenue, tax, cogs, prGain, adjAmt, gross } = pl;
+    const PAY = payments.filter((p) => inRange(p.date, range.from, pl.end));
     const sum = (arr, f) => arr.reduce((t, x) => t + num(f(x)), 0);
-
-    const grossSales = sum(S, (s) => s.total);
-    const salesReturns = sum(SR, (x) => x.total);
-    const revenue = grossSales - salesReturns;
-    const tax = sum(S, (s) => s.tax) - sum(SR, (x) => x.tax);
-    const cogs = sum(S, (s) => s.cost) - sum(SR, (x) => x.cost);
-    const prGain = sum(PR, (x) => x.profit); // + gain / − loss on phones sent back
-    // accessory stock found (+) / damaged or lost (−) in the period, at cost
-    const ADJ = stockAdjustments.filter((x) => inRange(x.date, range.from, range.to));
-    const adjAmt = sum(ADJ, (x) => (num(x.qty) < 0 ? -num(x.value) : num(x.value)));
-    const gross = sum(S, (s) => s.profit) - sum(SR, (x) => x.profit) + prGain + adjAmt;
     const pcs = (docs) => docs.reduce((t, d) => t + accLines(d).reduce((u, l) => u + lineQty(l), 0), 0);
     const accSold = pcs(S) - pcs(SR);
     const accBought = pcs(P) - pcs(PR);
-    const exp = sum(E, (e) => e.amount);
+    const exp = pl.exp;
     // phone repairs finished in the period - already inside each phone's cost (counted once, at sale)
     const repairSpend = sum(repairs.filter((x) => x.status === 'done' && inRange(x.doneDate || x.sentDate, range.from, range.to)), (x) => x.cost);
     const sold = S.reduce((t, s) => t + s.items.length, 0) - SR.reduce((t, x) => t + x.items.length, 0);
@@ -340,21 +328,23 @@ export default function Analysis() {
         <div className="grid grid-2">
           <section className="card card-lg">
             <div className="card-head"><h2>New vs used</h2></div>
-            <table className="table">
-              <thead><tr><th>Condition</th><th className="num">Devices</th><th className="num">Revenue</th><th className="num">Profit</th><th className="num">Margin</th></tr></thead>
-              <tbody>
-                {r.conds.map((c) => (
-                  <tr key={c.key}>
-                    <td className="cell-main">{c.key}</td>
-                    <td className="num">{c.n}</td>
-                    <td className="num">{money(c.rev)}</td>
-                    <td className="num">{money(c.profit)}</td>
-                    <td className="num">{pct(c.profit, c.rev)}</td>
-                  </tr>
-                ))}
-                {!r.conds.length && <tr><td colSpan={5} className="muted">No sales in this period.</td></tr>}
-              </tbody>
-            </table>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Condition</th><th className="num">Devices</th><th className="num">Revenue</th><th className="num">Profit</th><th className="num">Margin</th></tr></thead>
+                <tbody>
+                  {r.conds.map((c) => (
+                    <tr key={c.key}>
+                      <td className="cell-main">{c.key}</td>
+                      <td className="num">{c.n}</td>
+                      <td className="num">{money(c.rev)}</td>
+                      <td className="num">{money(c.profit)}</td>
+                      <td className="num">{pct(c.profit, c.rev)}</td>
+                    </tr>
+                  ))}
+                  {!r.conds.length && <tr><td colSpan={5} className="muted">No sales in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
           </section>
           <section className="card card-lg">
             <div className="card-head"><h2>Top models</h2></div>
@@ -366,21 +356,23 @@ export default function Analysis() {
           <div className="grid grid-2">
             <section className="card card-lg">
               <div className="card-head"><h2>Accessories by category</h2></div>
-              <table className="table">
-                <thead><tr><th>Category</th><th className="num">Pieces</th><th className="num">Revenue</th><th className="num">Profit</th><th className="num">Margin</th></tr></thead>
-                <tbody>
-                  {r.accCats.map((c) => (
-                    <tr key={c.key}>
-                      <td className="cell-main">{c.key}</td>
-                      <td className="num">{c.n}</td>
-                      <td className="num">{money(c.rev)}</td>
-                      <td className="num">{money(c.profit)}</td>
-                      <td className="num">{pct(c.profit, c.rev)}</td>
-                    </tr>
-                  ))}
-                  {!r.accCats.length && <tr><td colSpan={5} className="muted">No accessories sold in this period.</td></tr>}
-                </tbody>
-              </table>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Category</th><th className="num">Pieces</th><th className="num">Revenue</th><th className="num">Profit</th><th className="num">Margin</th></tr></thead>
+                  <tbody>
+                    {r.accCats.map((c) => (
+                      <tr key={c.key}>
+                        <td className="cell-main">{c.key}</td>
+                        <td className="num">{c.n}</td>
+                        <td className="num">{money(c.rev)}</td>
+                        <td className="num">{money(c.profit)}</td>
+                        <td className="num">{pct(c.profit, c.rev)}</td>
+                      </tr>
+                    ))}
+                    {!r.accCats.length && <tr><td colSpan={5} className="muted">No accessories sold in this period.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
             </section>
             <section className="card card-lg">
               <div className="card-head"><h2>Top accessories</h2></div>
@@ -417,20 +409,22 @@ export default function Analysis() {
             <span className="muted small">In stock for 30+ days</span>
           </div>
           {r.aging.length ? (
-            <table className="table">
-              <thead><tr><th>Device</th><th>IMEI</th><th>Supplier</th><th className="num">Cost</th><th className="num">Days in stock</th></tr></thead>
-              <tbody>
-                {r.aging.map(({ d, age }) => (
-                  <tr key={d.id}>
-                    <td className="cell-main">{deviceName(d)}</td>
-                    <td className="mono small">{d.imei}</td>
-                    <td>{d.supplierName}</td>
-                    <td className="num">{money(num(d.purchasePrice) + num(d.repairCost))}</td>
-                    <td className="num"><span className={`chip ${age > 60 ? 'urgent' : 'caution'}`}>{age} days</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Device</th><th>IMEI</th><th>Supplier</th><th className="num">Cost</th><th className="num">Days in stock</th></tr></thead>
+                <tbody>
+                  {r.aging.map(({ d, age }) => (
+                    <tr key={d.id}>
+                      <td className="cell-main">{deviceName(d)}</td>
+                      <td className="mono small">{d.imei}</td>
+                      <td>{d.supplierName}</td>
+                      <td className="num">{money(num(d.purchasePrice) + num(d.repairCost))}</td>
+                      <td className="num"><span className={`chip ${age > 60 ? 'urgent' : 'caution'}`}>{age} days</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <p className="muted small" style={{ margin: 0 }}>No device has been in stock for more than 30 days.</p>
           )}

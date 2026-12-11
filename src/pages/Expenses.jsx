@@ -10,10 +10,10 @@ import { DateRange, ExportButtons, PRESETS, defaultRange } from '../components/F
 import Pager from '../components/Pager';
 import { usePaged } from '../lib/usePaged';
 import { BarList } from '../components/Charts';
-import PaymentFields from '../components/PaymentFields';
+import PaymentFields, { payAccountError } from '../components/PaymentFields';
 import { saveExpense, deleteExpense, CASH_ACCOUNT } from '../lib/db';
 import { accountName } from '../lib/ledger';
-import { money, num, fmtDate, inRange, byDateDesc, today, EXPENSE_CATEGORIES } from '../lib/format';
+import { money, num, fmtDate, inRange, byDateDesc, today, amountText, EXPENSE_CATEGORIES } from '../lib/format';
 
 /** Finished phone repairs show here too, read-only - they are edited on the Repairs page. */
 export const REPAIR_CATEGORY = 'Phone repair';
@@ -254,13 +254,16 @@ export default function Expenses() {
 
 function ExpenseForm({ expense, categories, onClose }) {
   const toast = useToast();
+  const { accounts } = useData();
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
   const [newCat, setNewCat] = useState(false);
+  const [error, setError] = useState(''); // shown inside the dialog, next to Save
 
   useEffect(() => {
     if (expense) {
       setNewCat(false);
+      setError('');
       setF({ date: today(), category: 'Rent', amount: '', mode: 'Cash', accountId: CASH_ACCOUNT, paidTo: '', note: '', ...expense, amount: expense.amount ?? '' });
     }
   }, [expense]);
@@ -270,15 +273,20 @@ function ExpenseForm({ expense, categories, onClose }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (num(f.amount) <= 0) return toast('Enter an amount', 'error');
-    if (!f.category?.trim()) return toast('Enter a category', 'error');
+    if (!(num(f.amount) > 0)) return setError('Enter the amount (more than ₹0).');
+    if (!f.category?.trim()) return setError('Choose or type a category.');
+    if (!f.date) return setError('Enter the date.');
+    if (f.date > today()) return setError(`The date can't be in the future (${fmtDate(f.date)}). Add the expense on the day it is paid.`);
+    const accErr = payAccountError(f.mode, f.accountId, accounts);
+    if (accErr) return setError(accErr);
+    setError('');
     setBusy(true);
     try {
       await saveExpense({ ...f, category: f.category.trim() });
       toast(expense.id ? 'Expense updated' : 'Expense added');
       onClose();
     } catch (err) {
-      toast(err.message, 'error');
+      setError(err.message);
     } finally {
       setBusy(false);
     }
@@ -286,7 +294,7 @@ function ExpenseForm({ expense, categories, onClose }) {
 
   return (
     <Modal open onClose={onClose} title={expense.id ? 'Edit expense' : 'Add expense'}>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <div className="form-grid">
           <Field label="Category" required>
             {newCat ? (
@@ -303,19 +311,27 @@ function ExpenseForm({ expense, categories, onClose }) {
             )}
           </Field>
           <Field label="Amount (₹)" required>
-            <input className="input num" type="number" min="0" step="0.01" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+            <input className="input num" inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: amountText(e.target.value) })} aria-invalid={Boolean(error) && !(num(f.amount) > 0)} />
           </Field>
           <Field label="Date" required>
-            <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+            <input className="input" type="date" max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
           </Field>
           <Field label="Paid to">
             <input className="input" value={f.paidTo} onChange={(e) => setF({ ...f, paidTo: e.target.value })} />
           </Field>
-          <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} modeLabel="Paid by" />
+          <PaymentFields
+            mode={f.mode}
+            accountId={f.accountId}
+            onChange={setPay}
+            modeLabel="Paid by"
+            out={num(f.amount)}
+            prev={expense.id && (expense.accountId || CASH_ACCOUNT) === (f.accountId || CASH_ACCOUNT) ? num(expense.amount) : 0}
+          />
         </div>
         <Field label="Note">
           <input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </Field>
+        {error && <div className="form-error" role="alert">{error}</div>}
         <div className="modal-foot" style={{ marginTop: 0 }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>

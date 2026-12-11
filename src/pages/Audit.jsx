@@ -21,8 +21,8 @@ import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/Layout';
 import { Empty, Kpi, Segmented, useConfirm } from '../components/ui';
 import { ExportButtons } from '../components/Filters';
-import { startAudit, addAuditScan, removeAuditScans, completeAudit, deleteAudit, AUDIT_KEEP_DAYS } from '../lib/db';
-import { auditResult, findExpected, normCode, daysLeft, EXTRA_LABEL } from '../lib/audit';
+import { startAudit, addAuditScan, removeAuditScans, completeAudit, deleteAudit, setAuditAccCount, AUDIT_KEEP_DAYS } from '../lib/db';
+import { auditResult, findExpected, normCode, daysLeft, EXTRA_LABEL, accessorySnapshot } from '../lib/audit';
 import { beep } from '../lib/beep';
 import Pager from '../components/Pager';
 import RowActions from '../components/RowActions';
@@ -30,6 +30,9 @@ import { usePaged } from '../lib/usePaged';
 import { fmtDate, cleanImei, deviceName, tsMillis } from '../lib/format';
 
 const SOUND_KEY = 'ibell-audit-sound';
+
+/** Who did it, for the audit report: their team name, else e-mail or mobile (OTP sign-ins have no e-mail). */
+const personName = (me, user) => me?.name || user?.email || user?.phoneNumber || '';
 
 export default function Audit() {
   const { id } = useParams();
@@ -39,7 +42,7 @@ export default function Audit() {
 /* ------------------------------------------------------------------ list + start */
 
 function AuditHome() {
-  const { audits, devices, can } = useData();
+  const { audits, devices, can, me, accessories, rawAccStock } = useData();
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -63,6 +66,7 @@ function AuditHome() {
   };
 
   const inStock = devices.filter((d) => d.status === 'in_stock').length;
+  const accSnap = useMemo(() => accessorySnapshot(accessories || [], rawAccStock), [accessories, rawAccStock]);
   const open = audits.find((a) => a.status === 'in_progress');
   const history = [...audits].sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt) || (b.date || '').localeCompare(a.date || ''));
   const last = history.find((a) => a.status === 'completed');
@@ -70,7 +74,7 @@ function AuditHome() {
   const start = async () => {
     setBusy(true);
     try {
-      const id = await startAudit({ devices, by: user?.email });
+      const id = await startAudit({ devices, by: personName(me, user), accExpected: accSnap });
       navigate(`/audit/${id}`);
     } catch (e) {
       toast(e.message, 'error');
@@ -82,14 +86,14 @@ function AuditHome() {
     <div className="page">
       <PageHeader
         title="Stock Audit"
-        subtitle={`Scan every phone on the shelf · reports are kept ${AUDIT_KEEP_DAYS} days, then deleted automatically`}
+        subtitle={`Scan every phone and accessory on the shelf · reports are kept ${AUDIT_KEEP_DAYS} days, then deleted automatically`}
         actions={
           open ? (
             <Link className="btn btn-primary" to={`/audit/${open.id}`}>
               <ScanBarcode size={16} /> Resume audit
             </Link>
           ) : (
-            <button className="btn btn-primary" onClick={start} disabled={busy || !inStock}>
+            <button className="btn btn-primary" onClick={start} disabled={busy || (!inStock && !accSnap.length)}>
               <Play size={16} /> {busy ? 'Starting…' : 'Start audit'}
             </button>
           )
@@ -112,7 +116,7 @@ function AuditHome() {
               <div>
                 <h2 style={{ fontSize: 16 }}>Audit in progress</h2>
                 <p className="muted small" style={{ margin: '2px 0 0' }}>
-                  Started {fmtDate(open.date)} by {open.startedBy || '—'} · {open.scans?.length || 0} scans so far
+                  Started {fmtDate(open.date)} by {open.startedBy || open.createdBy || '—'} · {open.scans?.length || 0} scans so far
                 </p>
               </div>
               <Link className="btn btn-primary" to={`/audit/${open.id}`}>
@@ -148,6 +152,7 @@ function AuditSession({ id }) {
   const canDelete = useData().can('deleteRecords');
   const { audits, devices, raw, settings } = data;
   const { user } = useAuth();
+  const { me } = data;
   const toast = useToast();
   const navigate = useNavigate();
   const [confirmDialog, confirm] = useConfirm();
@@ -189,6 +194,9 @@ function AuditSession({ id }) {
   }
 
   const expectedCount = result.found.length + result.missing.length + result.soldDuring.length;
+  const accRows = result.accessories || [];
+  const accOff = accRows.filter((a) => a.diff !== null && a.diff !== 0).length;
+  const accOpen = accRows.filter((a) => a.diff === null).length;
   const pct = expectedCount ? Math.round((result.found.length / expectedCount) * 100) : 0;
   const left = daysLeft(audit);
 
@@ -213,13 +221,18 @@ function AuditSession({ id }) {
       return;
     }
     try {
-      await addAuditScan(id, { code: c, at: Date.now(), by: user?.email || '' });
+      await addAuditScan(id, { code: c, at: Date.now(), by: personName(me, user) });
     } catch (err) {
       toast(err.message, 'error');
       return;
     }
     if (exp) {
       feedback('ok', `Found · ${exp.name}`, [exp.sn && `SN ${exp.sn}`, exp.imei, exp.color].filter(Boolean).join(' · '));
+      return;
+    }
+    const accHit = (audit.accExpected || []).find((a) => (a.serials || []).some((sr) => normCode(sr) === n));
+    if (accHit) {
+      feedback('ok', `Found · ${accHit.name}`, `Serial ${c}`);
       return;
     }
     const hit = devices.find((d) => d.imei === c || d.imei2 === c || (d.sn && d.sn.toLowerCase() === n));
@@ -230,7 +243,7 @@ function AuditSession({ id }) {
   };
 
   const markFound = async (e) => {
-    await addAuditScan(id, { code: e.imei || e.sn, at: Date.now(), by: user?.email || '', manual: true });
+    await addAuditScan(id, { code: e.imei || e.sn, at: Date.now(), by: personName(me, user), manual: true });
     feedback('ok', `Marked found · ${e.name}`, 'Checked by hand (label not scanned)');
   };
 
@@ -250,15 +263,21 @@ function AuditSession({ id }) {
   const finish = async () => {
     const ok = await confirm({
       title: 'Complete this audit?',
-      message: result.missing.length
-        ? `${result.missing.length} phone(s) were not scanned and will be reported as missing. The report is kept for ${AUDIT_KEEP_DAYS} days.`
-        : `All phones were found. The report is kept for ${AUDIT_KEEP_DAYS} days.`,
+      message: [
+        result.missing.length
+          ? `${result.missing.length} phone(s) were not scanned and will be reported as missing.`
+          : 'Every phone in stock was found.',
+        result.extras.length ? `${result.extras.length} extra phone(s) were scanned that are not in stock - check them in the Extra tab.` : '',
+        accOff ? `${accOff} accessory item(s) don't match the stock.` : '',
+        accOpen ? `${accOpen} accessory item(s) were not counted.` : '',
+        `The report is kept for ${AUDIT_KEEP_DAYS} days.`,
+      ].filter(Boolean).join(' '),
       confirmText: 'Complete audit',
     });
     if (!ok) return;
     setBusy(true);
     try {
-      await completeAudit(id, result, user?.email);
+      await completeAudit(id, result, personName(me, user));
       toast('Audit completed');
       setTab(result.missing.length ? 'missing' : 'found');
     } catch (err) {
@@ -299,7 +318,7 @@ function AuditSession({ id }) {
     rightLines: [`Date: ${fmtDate(audit.date)}`, audit.status === 'completed' ? 'Completed' : 'In progress'],
     filename: `stock-audit-${audit.date}`,
     meta: [
-      ['Started by', audit.startedBy || '—'],
+      ['Started by', audit.startedBy || audit.createdBy || '—'],
       ...(audit.completedBy ? [['Completed by', audit.completedBy]] : []),
     ],
     columns: [
@@ -314,6 +333,13 @@ function AuditSession({ id }) {
       ...result.extras.map((x) => ({ status: 'EXTRA', name: x.name || '—', sn: x.sn, imei: x.code, note: `${EXTRA_LABEL[x.kind]}${x.ref ? ` (${x.ref})` : ''}` })),
       ...result.soldDuring.map((e) => ({ status: 'SOLD DURING', name: e.name, sn: e.sn, imei: e.imei, note: e.ref || e.status })),
       ...result.found.map((e) => ({ status: 'FOUND', name: e.name, sn: e.sn, imei: e.imei, note: e.manual ? 'Checked by hand' : '' })),
+      ...accRows.map((a) => ({
+        status: a.diff === null ? 'NOT COUNTED' : a.diff === 0 ? 'ACCESSORY OK' : a.diff < 0 ? 'ACCESSORY SHORT' : 'ACCESSORY EXTRA',
+        name: a.name,
+        sn: a.code,
+        imei: a.missingSerials.length ? `Missing: ${a.missingSerials.join(', ')}` : '',
+        note: `In system ${a.expected} · counted ${a.counted ?? '-'}`,
+      })),
     ],
     summary: [
       ['Expected', String(expectedCount)],
@@ -321,6 +347,7 @@ function AuditSession({ id }) {
       ['Missing', String(result.missing.length)],
       ['Sold during audit', String(result.soldDuring.length)],
       ['Extra (not in stock)', String(result.extras.length)],
+      ...(accRows.length ? [['Accessories that don\'t match', String(accOff)], ['Accessories not counted', String(accOpen)]] : []),
     ],
   });
 
@@ -329,6 +356,7 @@ function AuditSession({ id }) {
     { value: 'found', label: `Found (${result.found.length})` },
     { value: 'extra', label: `Extra (${result.extras.length})` },
     ...(result.soldDuring.length ? [{ value: 'sold', label: `Sold during (${result.soldDuring.length})` }] : []),
+    ...(accRows.length ? [{ value: 'acc', label: `Accessories (${accRows.length})` }] : []),
   ];
 
   const FeedbackIcon = last?.kind === 'ok' ? CircleCheck : last?.kind === 'warn' ? CircleHelp : CircleX;
@@ -339,8 +367,8 @@ function AuditSession({ id }) {
         title={live ? 'Stock Audit · scanning' : 'Stock Audit report'}
         subtitle={
           live
-            ? `Started ${fmtDate(audit.date)} by ${audit.startedBy || '—'}`
-            : `${fmtDate(audit.date)} · completed by ${audit.completedBy || '—'} · deletes automatically in ${left ?? '—'} day(s)`
+            ? `Started ${fmtDate(audit.date)} by ${audit.startedBy || audit.createdBy || '—'}`
+            : `${fmtDate(audit.date)} · completed by ${audit.completedBy || audit.updatedBy || '—'} · deletes automatically in ${left ?? '—'} day(s)`
         }
         back={
           <div className="capsule-group glass">
@@ -367,6 +395,9 @@ function AuditSession({ id }) {
           <Kpi label="Missing" value={result.missing.length} sub={live ? 'Not scanned yet' : 'Not found on shelf'} />
           <Kpi label="Extra" value={result.extras.length} sub="Scanned but not in stock" />
           {result.soldDuring.length > 0 && <Kpi label="Sold during audit" value={result.soldDuring.length} sub="Left before scanning" />}
+          {accRows.length > 0 && (
+            <Kpi label="Accessories" value={`${accRows.length - accOff - accOpen} / ${accRows.length}`} sub={accOff ? `${accOff} don't match` : accOpen ? `${accOpen} not counted` : 'All match'} />
+          )}
         </div>
 
         {live && (
@@ -448,6 +479,8 @@ function AuditSession({ id }) {
               <Empty icon={CircleCheck} title="No extra phones">Every scanned phone belongs to the stock.</Empty>
             ))}
 
+          {tab === 'acc' && <AccTable rows={accRows} live={live} onCount={(a, n) => setAuditAccCount(id, a.id, n).catch((err) => toast(err.message, 'error'))} />}
+
           {tab === 'sold' && (
             <AuditTable rows={result.soldDuring} note={(e) => (e.status === 'sold' ? `Sold${e.ref ? ` · ${e.ref}` : ''}` : e.status === 'in_repair' ? 'Sent to repair' : e.status === 'returned' ? 'Returned to supplier' : e.status)} />
           )}
@@ -482,6 +515,62 @@ function ExtrasTable({ rows, live, onRemove }) {
         </tbody>
       </table>
       <Pager {...pg.pager} />
+    </div>
+  );
+}
+
+/** Accessories: system stock against what is on the shelf. Serial items count by scanning; others are typed. */
+function AccTable({ rows, live, onCount }) {
+  const status = (a) =>
+    a.diff === null ? <span className="chip plain">Not counted</span>
+    : a.diff === 0 ? <span className="chip success">Matches</span>
+    : a.diff < 0 ? <span className="chip urgent">Short {-a.diff}</span>
+    : <span className="chip caution">Extra {a.diff}</span>;
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <thead>
+          <tr><th>Accessory</th><th className="num">In system</th><th className="num">Counted</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((a) => (
+            <tr key={a.id}>
+              <td>
+                <div className="cell-main">{a.name}</div>
+                <div className="cell-sub">
+                  {[a.code, a.track === 'serial' ? 'scan each serial' : 'type the count'].filter(Boolean).join(' · ')}
+                  {a.track === 'serial' && a.missingSerials.length > 0 && a.counted > 0 && <> · not scanned: <span className="mono">{a.missingSerials.slice(0, 6).join(', ')}{a.missingSerials.length > 6 ? '…' : ''}</span></>}
+                </div>
+              </td>
+              <td className="num">{a.expected}</td>
+              <td className="num">
+                {live && a.track !== 'serial' ? (
+                  <input
+                    key={`${a.id}-${a.counted ?? ''}`}
+                    className="input num"
+                    style={{ width: 90, height: 36 }}
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    defaultValue={a.counted ?? ''}
+                    aria-label={`Counted ${a.name}`}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      const n = v === '' ? null : Math.max(0, Math.round(Number(v) || 0));
+                      if (n !== a.counted) onCount(a, n);
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  />
+                ) : (
+                  a.counted ?? '—'
+                )}
+              </td>
+              <td>{status(a)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -551,7 +640,7 @@ function HistoryTable({ rows, navigate, onDelete }) {
               <tr key={a.id} className="clickable" onClick={() => navigate(`/audit/${a.id}`)}>
                 <td className="tnum">{fmtDate(a.date)}</td>
                 <td>{done(a) ? <span className="chip success">Completed</span> : <span className="chip caution">In progress</span>}</td>
-                <td className="small">{a.completedBy || a.startedBy || '—'}</td>
+                <td className="small">{a.completedBy || a.startedBy || a.createdBy || '—'}</td>
                 <td className="num">{done(a) ? a.summary?.expected : a.expected?.length}</td>
                 <td className="num">{done(a) ? a.summary?.found : '—'}</td>
                 <td className="num">{done(a) ? (a.summary?.missing ? <span className="chip urgent">{a.summary.missing}</span> : 0) : '—'}</td>

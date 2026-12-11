@@ -10,7 +10,13 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size, 
   // runs only when the dialog opens/closes - callers pass a new onClose every render
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => e.key === 'Escape' && closeRef.current?.();
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      // a dialog opened on top of another one closes alone
+      const open = document.querySelectorAll('.modal-scrim');
+      if (open.length && !open[open.length - 1].contains(ref.current)) return;
+      closeRef.current?.();
+    };
     document.addEventListener('keydown', onKey);
     const prev = document.activeElement;
     const t = setTimeout(() => {
@@ -73,8 +79,8 @@ export function useConfirm() {
       size="narrow"
       footer={
         <>
-          <button className="btn btn-ghost" onClick={() => close(false)}>Cancel</button>
-          <button className={`btn ${state?.danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => close(true)}>
+          <button type="button" className="btn btn-ghost" onClick={() => close(false)}>Cancel</button>
+          <button type="button" className={`btn ${state?.danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => close(true)}>
             {state?.confirmText || 'Confirm'}
           </button>
         </>

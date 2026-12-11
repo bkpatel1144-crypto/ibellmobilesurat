@@ -6,13 +6,14 @@ import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/Layout';
 import { Field, Segmented, Empty, SkeletonPage } from '../components/ui';
 import PartySelect from '../components/PartySelect';
-import PaymentFields from '../components/PaymentFields';
+import PaymentFields, { payAccountError } from '../components/PaymentFields';
 import { IdProofEditor } from '../components/IdProof';
 import AccessoryPicker from '../components/AccessoryPicker';
 import AccessoryForm, { splitSerials } from '../components/AccessoryForm';
 import { accLines, billCountText } from '../lib/accessories';
 import { createPurchase, updatePurchase, CASH_ACCOUNT } from '../lib/db';
-import { money, num, round2, today, cleanImei, amountText } from '../lib/format';
+import { money, num, round2, today, cleanImei, amountText, fmtDate } from '../lib/format';
+import { gstinProblem, purchaseGst } from '../lib/gst';
 
 export const BRANDS = ['Apple', 'Samsung', 'OnePlus', 'Xiaomi', 'Redmi', 'Realme', 'Vivo', 'Oppo', 'iQOO', 'Motorola', 'Nothing', 'Google', 'Poco', 'Nokia', 'Infinix', 'Tecno', 'Lava'];
 
@@ -65,6 +66,9 @@ function PurchaseForm({ editId }) {
     partyName: p.partyName,
     date: p.date,
     billNo: p.supplierBillNo || '',
+    gstBill: Boolean(p.gstBill),
+    supplierGstin: p.supplierGstin || '',
+    inputTaxPercent: String(p.inputTaxPercent || num(settings.gstRate) || 18),
     items: p.items.map((line) => {
       const d = rawDevices.get(line.deviceId) || {};
       return {
@@ -105,6 +109,9 @@ function PurchaseForm({ editId }) {
           partyName: '',
           date: today(),
           billNo: '',
+          gstBill: false,
+          supplierGstin: '',
+          inputTaxPercent: String(num(settings.gstRate) || 18),
           items: accessoryMode ? [] : [blankItem()],
           accessories: [],
           otherCharges: '',
@@ -116,7 +123,7 @@ function PurchaseForm({ editId }) {
         },
   );
   const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState([]);
+  const [tried, setTried] = useState(false); // after the first Save the messages follow the form live
 
   const brands = useMemo(() => [...new Set([...BRANDS, ...devices.map((d) => d.brand).filter(Boolean)])].sort(), [devices]);
   const models = useMemo(() => [...new Set(devices.map((d) => d.model).filter(Boolean))].sort(), [devices]);
@@ -147,11 +154,26 @@ function PurchaseForm({ editId }) {
   // advance already paid to this supplier (on account) is adjusted against the new purchase
   const advance = editing || !f.partyId ? 0 : round2(Math.min(data.advances?.get(f.partyId)?.out || 0, Math.max(0, total - num(f.paid))));
   const due = round2(total - num(f.paid) - advance);
+  // input GST on the supplier's tax invoice: worked out from the total (#28)
+  const inGst = f.gstBill ? purchaseGst({ total, rate: f.inputTaxPercent, shopGstin: settings.gstin, supplierGstin: f.supplierGstin }) : null;
 
   const validate = () => {
     const errs = [];
     if (!f.partyId) errs.push('Select the party you are buying from.');
     if (!f.items.length && !f.accessories.length) errs.push('Add at least one phone or accessory.');
+    if (!f.date) errs.push('Enter the purchase date.');
+    else if (f.date > today()) errs.push(`The purchase date can't be in the future (${fmtDate(f.date)}).`);
+    if (num(f.discount) < 0 || num(f.otherCharges) < 0) errs.push("Discount and other charges can't be negative.");
+    if (f.gstBill) {
+      if (!f.supplierGstin.trim()) errs.push("Enter the supplier's GSTIN to claim input GST.");
+      else if (gstinProblem(f.supplierGstin)) errs.push(`Supplier GSTIN: ${gstinProblem(f.supplierGstin)}`);
+      if (!(num(f.inputTaxPercent) > 0) || num(f.inputTaxPercent) > 28) errs.push('Enter the GST rate on the supplier bill (e.g. 18).');
+    }
+    if (!editing && num(f.paid) > total + 0.004) errs.push('Paid now is more than the purchase total.');
+    if (!editing && num(f.paid) > 0) {
+      const acc = payAccountError(f.mode, f.accountId, data.accounts);
+      if (acc) errs.push(acc);
+    }
     const serialSeen = new Set();
     f.accessories.forEach((l) => {
       const a = accById.get(l.accessoryId);
@@ -186,9 +208,8 @@ function PurchaseForm({ editId }) {
 
   const save = async (e) => {
     e.preventDefault();
-    const errs = validate();
-    setErrors(errs);
-    if (errs.length) return;
+    setTried(true);
+    if (validate().length) return;
     setBusy(true);
     if (editing) {
       try {
@@ -245,8 +266,10 @@ function PurchaseForm({ editId }) {
   let nextSn = Math.floor(Number(settings.snNext)) || 1;
   const snOf = (it) => (it.deviceId ? it.sn : `${settings.snPrefix}${nextSn++}`);
 
+  const errors = tried ? validate() : [];
+
   return (
-    <form className="page" onSubmit={save}>
+    <form className="page" onSubmit={save} noValidate>
       <PageHeader
         title={editing ? `Edit ${shown.purchaseNo}` : 'New Purchase'}
         subtitle={editing ? 'Change details, add phones, or remove phones still in stock' : 'Add one or many devices in a single purchase'}
@@ -273,16 +296,34 @@ function PurchaseForm({ editId }) {
               <PartySelect
                 value={f.partyId}
                 defaultType="supplier"
-                onChange={(p) => setF((x) => ({ ...x, partyId: p?.id || null, partyName: p?.name || '' }))}
+                onChange={(p) => setF((x) => ({ ...x, partyId: p?.id || null, partyName: p?.name || '', supplierGstin: p?.gstin || (p ? '' : x.supplierGstin) }))}
               />
             </Field>
             <Field label="Date" required>
-              <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+              <input className="input" type="date" max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
             </Field>
             <Field label="Supplier bill no.">
               <input className="input" value={f.billNo} onChange={(e) => setF({ ...f, billNo: e.target.value })} />
             </Field>
           </div>
+          {(settings.gstEnabled || f.gstBill) && (
+            <div className="stack-sm" style={{ marginTop: 14 }}>
+              <label className="check small">
+                <input type="checkbox" checked={f.gstBill} onChange={(e) => setF({ ...f, gstBill: e.target.checked })} />
+                Supplier gave a GST tax invoice - claim input GST (ITC)
+              </label>
+              {f.gstBill && (
+                <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+                  <Field label="Supplier GSTIN" required hint={f.supplierGstin && gstinProblem(f.supplierGstin) ? <span className="warn-text">{gstinProblem(f.supplierGstin)}</span> : 'From their tax invoice'}>
+                    <input className="input mono" maxLength={15} value={f.supplierGstin} onChange={(e) => setF({ ...f, supplierGstin: e.target.value.toUpperCase().replace(/\s/g, '') })} />
+                  </Field>
+                  <Field label="GST rate on the bill %" required hint="The prices you type include this GST">
+                    <input className="input num" type="number" min="0" max="28" step="0.01" value={f.inputTaxPercent} onChange={(e) => setF({ ...f, inputTaxPercent: e.target.value })} />
+                  </Field>
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="card card-lg">
@@ -499,10 +540,10 @@ function PurchaseForm({ editId }) {
                 <>
                   <h2 style={{ fontSize: 16 }}>Payment</h2>
                   <div className="form-grid">
-                    <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} />
+                    <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} out={num(f.paid)} />
                     <Field label="Paid now (₹)">
                       <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-                        <input className="input num" type="number" min="0" step="0.01" value={f.paid} onChange={(e) => setF({ ...f, paid: e.target.value })} />
+                        <input className="input num" inputMode="decimal" value={f.paid} onChange={(e) => setF({ ...f, paid: amountText(e.target.value) })} />
                         <button type="button" className="btn btn-sm" onClick={() => setF({ ...f, paid: String(round2(Math.max(0, total - (data.advances?.get(f.partyId)?.out || 0)))) })}>Full</button>
                       </div>
                     </Field>
@@ -530,6 +571,12 @@ function PurchaseForm({ editId }) {
                 <span>Total</span>
                 <span className="num">{money(total)}</span>
               </div>
+              {inGst && inGst.inputTax > 0 && (
+                <div>
+                  <span className="muted">Includes input GST{inGst.inputIgst ? ' (IGST)' : ' (CGST + SGST)'} · taxable {money(inGst.inputTaxable)}</span>
+                  <span className="num">{money(inGst.inputTax)}</span>
+                </div>
+              )}
               {!editing && (
                 <>
                   <div>

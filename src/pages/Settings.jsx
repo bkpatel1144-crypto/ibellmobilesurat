@@ -41,11 +41,11 @@ import PasskeyModal from '../components/PasskeyModal';
 import RowActions from '../components/RowActions';
 import LabelPreview from '../components/LabelPreview';
 import { labelLayout, LABEL_FONT_DEFAULTS } from '../lib/labels';
-import { saveSettings, maxNumber } from '../lib/db';
+import { saveSettings, maxNumber, readBackup, restoreBackup } from '../lib/db';
 import { fileToLogo } from '../lib/files';
 import { FONTS, ACCENTS, DUOS, TONES, preloadFonts, textOn } from '../lib/prefs';
 import { fmtDate, today, addDays } from '../lib/format';
-import { validGstin, stateOf, stateName } from '../lib/gst';
+import { validGstin, gstinProblem, stateOf, stateName } from '../lib/gst';
 import { WA_DEFAULTS, WA_FIELDS } from '../lib/share';
 import { PERMS, STAFF_DEFAULTS, saveMember, removeMember, inviteMember, emailKey } from '../lib/team';
 import { inviteKey } from '../lib/saas';
@@ -131,7 +131,13 @@ export default function Settings() {
         gstRate: Number(f.gstRate) || 0,
         hsnDefault: String(f.hsnDefault || '8517').trim(),
         gstin: String(f.gstin || '').trim().toUpperCase(),
+        gstOn: 'all',
       };
+      const gErr = gstinProblem(data.gstin);
+      if (data.gstin && gErr) {
+        setBusy(false);
+        return toast(`Shop GSTIN: ${gErr}`, 'error');
+      }
       if (data.gstEnabled && !validGstin(data.gstin)) {
         setBusy(false);
         return toast('Enter the shop GSTIN (Settings → General) before turning GST on', 'error');
@@ -174,6 +180,15 @@ export default function Settings() {
   };
 
   const go = (id) => setParams(id === 'general' ? {} : { tab: id }, { replace: true });
+  // keep the open tab in view on phones, where the tab strip scrolls sideways
+  const navRef = useRef(null);
+  useEffect(() => {
+    const n = navRef.current;
+    const active = n?.querySelector('.settings-tab.active');
+    if (n && active && n.scrollWidth > n.clientWidth) {
+      n.scrollTo({ left: Math.max(0, active.offsetLeft - 24), behavior: 'smooth' });
+    }
+  }, [tab.id]);
 
   return (
     <div className="page">
@@ -195,7 +210,15 @@ export default function Settings() {
       />
 
       <div className="settings">
-        <nav className="settings-nav" aria-label="Settings sections">
+        <nav
+          className="settings-nav"
+          aria-label="Settings sections"
+          ref={navRef}
+          onScroll={(e) => {
+            const n = e.currentTarget;
+            n.classList.toggle('at-end', n.scrollLeft + n.clientWidth >= n.scrollWidth - 4);
+          }}
+        >
           {tabs.map((t) => {
             const Icon = t.icon;
             return (
@@ -239,7 +262,7 @@ export default function Settings() {
                   <Field label="Tagline"><input className="input" value={f.tagline} onChange={set('tagline')} /></Field>
                   <Field label="Phone"><input className="input" value={f.phone} onChange={set('phone')} /></Field>
                   <Field label="E-mail"><input className="input" value={f.email} onChange={set('email')} /></Field>
-                  <Field label="GSTIN"><input className="input mono" value={f.gstin} onChange={set('gstin')} /></Field>
+                  <Field label="GSTIN" hint={f.gstin && gstinProblem(f.gstin) ? <span className="warn-text">{gstinProblem(f.gstin)}</span> : undefined}><input className="input mono" value={f.gstin} onChange={set('gstin')} maxLength={15} /></Field>
                 </div>
                 <Field label="Address" style={{ marginTop: 12 }}>
                   <textarea className="textarea" rows={2} value={f.address} onChange={set('address')} />
@@ -253,12 +276,12 @@ export default function Settings() {
               <Section title="Bill numbers" desc="Each new bill takes the next number in its series.">
                 <div className="form-grid">
                   <Field label="Invoice prefix" hint="e.g. INV- → INV-0001"><input className="input mono" value={f.invoicePrefix} onChange={set('invoicePrefix')} /></Field>
-                  {privacy.unlocked && (
+                  {privacy.enabled && privacy.unlocked && (
                     <Field label="Private bill prefix" hint="Separate series for private sales"><input className="input mono" value={f.cashInvoicePrefix} onChange={set('cashInvoicePrefix')} /></Field>
                   )}
                   <Field label="Purchase prefix"><input className="input mono" value={f.purchasePrefix} onChange={set('purchasePrefix')} /></Field>
                   <Field label="Sales return prefix" hint="Credit note, e.g. CN- → CN-0001"><input className="input mono" value={f.saleReturnPrefix} onChange={set('saleReturnPrefix')} /></Field>
-                  {privacy.unlocked && (
+                  {privacy.enabled && privacy.unlocked && (
                     <Field label="Private return prefix" hint="Returns of private bills"><input className="input mono" value={f.cashReturnPrefix} onChange={set('cashReturnPrefix')} /></Field>
                   )}
                   <Field label="Purchase return prefix" hint="Debit note, e.g. DN- → DN-0001"><input className="input mono" value={f.purchaseReturnPrefix} onChange={set('purchaseReturnPrefix')} /></Field>
@@ -270,13 +293,8 @@ export default function Settings() {
                 </OptionRow>
                 {f.gstEnabled && (
                   <>
-                    <OptionRow title="Charge GST on" desc="'Bank payments only' = bills paid by UPI, card, bank transfer or cheque get GST; cash bills don't.">
-                      <Segmented
-                        label="Charge GST on"
-                        value={f.gstOn || 'bank'}
-                        onChange={(v) => edit('gstOn', v)}
-                        options={[{ value: 'bank', label: 'Bank payments only' }, { value: 'all', label: 'Every bill' }]}
-                      />
+                    <OptionRow title="Charge GST on" desc="Every bill - cash, UPI, card, bank or cheque. GST is due on the sale, however the customer pays.">
+                      <span className="chip">Every bill</span>
                     </OptionRow>
                     <OptionRow title="Selling price" desc="'Includes GST' = the customer pays the price you type; GST is taken out of it.">
                       <Segmented
@@ -285,6 +303,12 @@ export default function Settings() {
                         onChange={(v) => edit('gstInclusive', v === 'yes')}
                         options={[{ value: 'yes', label: 'Includes GST' }, { value: 'no', label: 'GST added on top' }]}
                       />
+                    </OptionRow>
+                    <OptionRow
+                      title="Used phones: margin scheme"
+                      desc="GST only on your margin (selling price − purchase price), as allowed for second-hand goods under Rule 32(5). The GST stays inside the price and is not shown separately on the bill. Not for phones bought on a supplier's GST invoice where you claim input GST - those always get normal GST."
+                    >
+                      <Toggle checked={Boolean(f.gstMarginUsed)} onChange={setBool('gstMarginUsed')} label={f.gstMarginUsed ? 'On' : 'Off'} />
                     </OptionRow>
                     <div className="form-grid" style={{ marginTop: 12 }}>
                       <Field label="GST rate %" hint="Mobile phones: 18%"><input className="input num" type="number" min="0" step="0.01" value={f.gstRate} onChange={set('gstRate')} /></Field>
@@ -392,7 +416,7 @@ export default function Settings() {
                     : 'You sign in with your mobile number and a one-time code (OTP) - no password to remember.'}
                 </p>
               </Section>
-              {privacy.unlocked && (
+              {privacy.enabled && privacy.unlocked && (
                 <Section title="Passkey" desc="Used to open the private view. Tap the logo 5 times to lock or unlock.">
                   <button type="button" className="btn" onClick={() => setChangingKey(true)}><KeyRound size={16} /> Change passkey</button>
                 </Section>
@@ -960,6 +984,8 @@ function TeamTab() {
                     <td>
                       <Toggle
                         checked={m.active !== false}
+                        disabled={self}
+                        title={self ? "You can't block yourself" : undefined}
                         onChange={(e) => !self && change(m, { active: e.target.checked }, e.target.checked ? 'Access switched on' : 'Access switched off')}
                         label={m.active !== false ? 'Active' : 'Blocked'}
                       />
@@ -988,7 +1014,7 @@ function TeamTab() {
         ))}
       </Section>
 
-      <Section title="Main owner" desc="The owner e-mail(s) in firestore.rules can always sign in, even if removed here. Change that list and deploy the rules to hand over the shop." />
+      <Section title="Shop owner" desc="Owners can do everything, including adding or removing other owners. To hand the shop over, add the new person as Owner above. You cannot remove or block yourself, so the shop always keeps an owner." />
       {confirmDialog}
       <AddMember open={adding} onClose={() => setAdding(false)} existing={members.map((m) => m.id)} />
       <EditMember member={renaming} onSave={change} onClose={() => setRenaming(null)} />
@@ -1044,6 +1070,9 @@ function AddMember({ open, onClose, existing }) {
     e.preventDefault();
     const key = inviteKey(f.email);
     if (!key) return setError('Enter their e-mail (Google account) or 10-digit mobile number.');
+    if (!key.includes('@') && key.startsWith('+91') && !/^\+91[6-9]\d{9}$/.test(key)) {
+      return setError('An Indian mobile number has 10 digits and starts with 6, 7, 8 or 9.');
+    }
     if (existing.includes(key)) return setError('This person is already in the team.');
     setBusy(true);
     try {
@@ -1089,6 +1118,36 @@ function DataTab() {
   const toast = useToast();
   const [images, setImages] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmDialog, confirm] = useConfirm();
+  const [restoring, setRestoring] = useState(''); // progress text while a restore runs
+  const restoreInput = useRef();
+  const shopEmpty = ['parties', 'banks', 'accessories', 'purchases', 'devices', 'sales', 'returns', 'repairs', 'payments', 'expenses', 'stockAdjustments'].every((k) => !(raw[k]?.length > 0));
+
+  const restore = async (file) => {
+    if (!file) return;
+    let parsed;
+    try {
+      parsed = readBackup(await file.text());
+    } catch (e) {
+      return toast(e.message, 'error');
+    }
+    const c = parsed.counts;
+    const ok = await confirm({
+      title: 'Restore this backup?',
+      message: `${c.sales || 0} bills, ${c.purchases || 0} purchases, ${c.devices || 0} phones, ${c.payments || 0} payments, ${c.parties || 0} parties and the rest will be added to this shop${parsed.backup.exportedAt ? ` (backup of ${fmtDate(String(parsed.backup.exportedAt).slice(0, 10))})` : ''}. Shop settings (prefixes, GST, logo) come back too. Team members are not restored - add them again in Team & Roles.`,
+      confirmText: 'Restore',
+    });
+    if (!ok) return;
+    setRestoring('Starting…');
+    try {
+      const n = await restoreBackup(parsed.backup, { raw, onProgress: (d, t) => setRestoring(`${d} of ${t} records…`) });
+      toast(`Restored ${n} records`);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setRestoring('');
+    }
+  };
   const rows = DATA_SETS.map(([k, label]) => ({ k, label, n: raw[k]?.length || 0, kb: Math.round(JSON.stringify(raw[k] || []).length / 1024) }));
   const total = rows.reduce((s, r) => s + r.n, 0);
   const kb = rows.reduce((s, r) => s + r.kb, 0);
@@ -1150,10 +1209,10 @@ function DataTab() {
         <div className="small stack-sm" style={{ lineHeight: 1.6 }}>
           <div><b>Up to ~5,000 records</b> (a busy shop's first 1–2 years): instant on every device.</div>
           <div><b>5,000 – 20,000:</b> still fine; the first sign-in on a new device takes a few seconds longer. After that only changes are downloaded.</div>
-          <div><b>Over 20,000:</b> time for a year-end archive (closing old years into opening balances). Ask your developer before you get there - the status above turns red.</div>
+          <div><b>Over 20,000:</b> time for a year-end archive (closing old years into opening balances). Export a backup and contact MobileShopBill support before you get there - the status above turns red.</div>
         </div>
       </Section>
-      <Section title="Full backup" desc="Downloads every record as one file you can keep on a pen drive or Google Drive. Do it once a month.">
+      <Section title="Full backup" desc="Downloads every record as one file you can keep on a pen drive or Google Drive. Do it once a month. The file can be restored below into a new, empty shop.">
         <div className="row" style={{ gap: 16 }}>
           <Toggle checked={images} onChange={(e) => setImages(e.target.checked)} label="Include ID proof images (bigger file)" />
           <button type="button" className="btn btn-primary" onClick={backup} disabled={busy}>
@@ -1161,6 +1220,23 @@ function DataTab() {
           </button>
         </div>
       </Section>
+      <Section
+        title="Restore from backup"
+        desc={
+          shopEmpty
+            ? 'Brings a backup file back into this shop: bills, purchases, phones, payments, parties, accessories and settings. Only for a new shop with no records, so nothing is overwritten.'
+            : 'Restore works only into a shop with no records, so nothing is overwritten or counted twice. To restore, sign up a new shop and restore there.'
+        }
+      >
+        <input ref={restoreInput} type="file" accept=".json,application/json" hidden onChange={(e) => { restore(e.target.files?.[0]); e.target.value = ''; }} />
+        <div className="row" style={{ gap: 12 }}>
+          <button type="button" className="btn" onClick={() => restoreInput.current?.click()} disabled={!shopEmpty || Boolean(restoring)}>
+            <Upload size={16} /> {restoring ? `Restoring ${restoring}` : 'Choose backup file'}
+          </button>
+          {restoring && <span className="small muted">Keep this page open until it finishes.</span>}
+        </div>
+      </Section>
+      {confirmDialog}
     </div>
   );
 }
@@ -1193,10 +1269,10 @@ function OptionRow({ title, desc, children }) {
   );
 }
 
-function Toggle({ checked, onChange, label }) {
+function Toggle({ checked, onChange, label, disabled = false, title }) {
   return (
-    <label className="toggle">
-      <input type="checkbox" role="switch" checked={checked} onChange={onChange} />
+    <label className="toggle" title={title} style={disabled ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}>
+      <input type="checkbox" role="switch" checked={checked} onChange={onChange} disabled={disabled} />
       <span className="toggle-track" aria-hidden="true"><span className="toggle-thumb" /></span>
       <span className="small">{label}</span>
     </label>

@@ -113,7 +113,7 @@ export default function Layout() {
   const onLogoTap = () => {
     const now = Date.now();
     taps.current = [...taps.current.filter((t) => now - t < 2500), now];
-    if (taps.current.length >= 5) {
+    if (taps.current.length >= 5 && privacy.enabled) {
       taps.current = [];
       if (privacy.unlocked) {
         privacy.lock();
@@ -161,7 +161,7 @@ export default function Layout() {
               <div style={{ fontWeight: 600 }}>{me.name || 'Signed in'}</div>
               <div className="muted xs">{me.isOwner ? 'Owner' : 'Staff'} · {user?.email}</div>
             </div>
-            {privacy.unlocked && (
+            {privacy.enabled && privacy.unlocked && (
               <button
                 className="btn btn-ghost btn-icon btn-sm"
                 onClick={() => {

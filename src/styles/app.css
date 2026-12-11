@@ -1608,7 +1608,7 @@ table.table {
   bottom: var(--space-6);
   left: 50%;
   transform: translateX(-50%);
-  z-index: 200;
+  z-index: 1100; /* above dialogs and the cookie / install cards, so a message is never hidden */
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -2769,6 +2769,15 @@ tr.is-blocked td { background: var(--color-status-urgent-wash); }
     flex-direction: row;
     overflow-x: auto;
     scrollbar-width: none;
+    /* fade at the edge says "more tabs this way" (#24) */
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+    padding-right: 40px;
+    scroll-padding-inline: 24px;
+  }
+  .settings-nav.at-end {
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .settings-tab {
     flex: none;
@@ -3496,4 +3505,22 @@ button.chip:focus-visible,
   padding: 14px 16px;
   border: 1px solid var(--color-outline);
   border-radius: var(--radius-control);
+}
+
+/* inline warning under a field (e.g. an account going below ₹0) - a heads-up, not an error */
+.warn-text {
+  color: var(--color-status-caution);
+  font-weight: 500;
+}
+
+/* Phones: links inside tables (bill numbers, party names) are a full finger-size target and never
+   break in the middle ("INV-" / "0001"). The table scrolls sideways inside its own wrapper. (#23) */
+@media (max-width: 720px) {
+  .table td a:not(.btn) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    min-width: 32px;
+    white-space: nowrap;
+  }
 }

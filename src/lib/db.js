@@ -11,10 +11,11 @@ import {
   arrayUnion,
   arrayRemove,
   Timestamp,
+  deleteField,
 } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { num, round2, cleanImei, deviceName, today } from './format';
-import { billTotals, splitGst, spreadLines } from './gst';
+import { num, round2, cleanImei, deviceName, today, fmtDate } from './format';
+import { splitGst, gstinProblem, saleTotals, marginLine, purchaseGst } from './gst';
 import { returnTotals } from './returns';
 import { accLines, cleanSerial, lineQty, lineCost, accReturned, categoryHsn, billCountText } from './accessories';
 import { shopDoc, shopCol, shopId } from './tenant';
@@ -25,6 +26,26 @@ const newRef = (coll) => doc(shopCol(coll));
 // who did it - saved on every record (standard audit trail)
 const who = () => auth?.currentUser?.email || auth?.currentUser?.phoneNumber || '';
 const stamp = () => ({ createdAt: serverTimestamp(), createdBy: who(), updatedAt: serverTimestamp(), updatedBy: who() });
+
+/**
+ * Every record date: a real calendar date and never in the future (a future-dated record would move
+ * today's cash and this month's profit). `after` = [date, what] keeps an event after the one it follows
+ * (a sale after the purchase, a repair coming back after it was sent, a return after its bill).
+ */
+export function checkDate(date, what = 'Date', after = null) {
+  const d = String(date || '');
+  const at = new Date(`${d}T00:00:00Z`);
+  const real = /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === d; // 2026-02-30 is not a date
+  if (!real) throw new Error(`${what}: enter a valid date.`);
+  if (d > today()) throw new Error(`${what} can't be in the future (${fmtDate(d)}). Enter it on the day it happens.`);
+  if (after && after[0] && d < after[0]) throw new Error(`${what} (${fmtDate(d)}) can't be before ${after[1]} (${fmtDate(after[0])}).`);
+}
+
+/** A GSTIN printed on a tax invoice must be a real one (format, state code, check character). */
+function checkGstin(v, whose) {
+  const why = gstinProblem(v);
+  if (why) throw new Error(`${whose} GSTIN: ${why}`);
+}
 
 /* ------------------------------------------------------------------ numbering */
 
@@ -117,7 +138,15 @@ export const deleteAttachment = (id) => deleteDoc(shopDoc('attachments', id));
 
 /* ------------------------------------------------------------------ payments helper */
 
+/** UPI / card / bank / cheque money belongs in a bank account, not in "Cash in Hand". */
+function checkAccount(mode, accountId) {
+  if (mode && mode !== 'Cash' && (!accountId || accountId === CASH_ACCOUNT)) {
+    throw new Error(`${mode} money goes into a bank account, not Cash in Hand. Add / choose your bank account.`);
+  }
+}
+
 function paymentDoc({ direction, amount, date, mode, accountId, partyId, partyName, refType, refId, refNo, note, hidden, billId }) {
+  checkAccount(mode, accountId);
   return {
     direction, // 'in' | 'out'
     amount: round2(amount),
@@ -301,6 +330,7 @@ export async function saveAdjustment({ accessory, date, direction, qty, serials,
   const list = serial ? [...new Set((serials || []).map(cleanSerial).filter(Boolean))] : [];
   const n = serial ? list.length : Math.round(num(qty));
   if (n <= 0) throw new Error(serial ? 'Pick or type at least one serial number.' : 'Enter the quantity.');
+  checkDate(date || today(), 'Adjustment date');
   const out = direction !== 'in';
   if (out) {
     if (!st || n > st.qty) throw new Error(`Only ${pieces(Math.max(0, st?.qty || 0))} in stock.`);
@@ -347,10 +377,30 @@ export async function deleteAdjustment(adj, { accStock }) {
 
 /* ------------------------------------------------------------------ purchases */
 
+/**
+ * Input GST from the supplier's tax invoice (#28). The amounts typed include GST; the GST part is
+ * worked out from the purchase total and kept for the GST Report (input tax credit). Phones on such
+ * a purchase are marked itc, so they never go under the margin scheme when sold.
+ */
+function purchaseGstFields(form, total, settings, editing = false) {
+  if (!form.gstBill) {
+    const clear = { gstBill: deleteField(), supplierGstin: deleteField(), inputTaxPercent: deleteField(), inputTaxable: deleteField(), inputTax: deleteField(), inputCgst: deleteField(), inputSgst: deleteField(), inputIgst: deleteField() };
+    return editing ? clear : {};
+  }
+  const supplierGstin = String(form.supplierGstin || '').trim().toUpperCase();
+  if (!supplierGstin) throw new Error("Enter the supplier's GSTIN (it is on their tax invoice) to claim input GST.");
+  checkGstin(supplierGstin, 'Supplier');
+  const rate = num(form.inputTaxPercent);
+  if (!(rate > 0) || rate > 28) throw new Error('Enter the GST rate on the supplier bill (e.g. 18).');
+  return { gstBill: true, supplierGstin, inputTaxPercent: rate, ...purchaseGst({ total, rate, shopGstin: settings?.gstin, supplierGstin }) };
+}
+
 export async function createPurchase(form, { settings, purchases, devices = [], accessories = [], accStock = new Map() }) {
   const accById = new Map(accessories.map((a) => [a.id, a]));
   const acc = purchaseAccLines(form.accessories, accById);
   if (!form.items.length && !acc.length) throw new Error('Add at least one phone or accessory.');
+  checkDate(form.date, 'Purchase date');
+  if (form.gstBill) purchaseGstFields(form, 1, settings); // check the GST details before anything is written
   checkNewSerials(acc, accStock, accById);
   const prefix = settings?.purchasePrefix || 'PUR-';
   const purchaseNo = await nextNumber('purchase', prefix, purchases.map((p) => p.purchaseNo));
@@ -394,6 +444,7 @@ export async function createPurchase(form, { settings, purchases, devices = [], 
       sellerIdType: it.idType || '',
       sellerIdNumber: (it.idNumber || '').trim(),
       sellerIdProofs: it.idProofs,
+      ...(form.gstBill ? { itc: true } : {}),
       hidden: false,
       ...stamp(),
     };
@@ -450,6 +501,7 @@ export async function createPurchase(form, { settings, purchases, devices = [], 
     otherCharges: round2(form.otherCharges),
     discount: round2(form.discount),
     total,
+    ...purchaseGstFields(form, total, settings),
     paid,
     mode: form.mode,
     accountId: form.accountId,
@@ -554,7 +606,15 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
   const accById = new Map(accessories.map((a) => [a.id, a]));
   const acc = mergeHiddenAcc(purchaseAccLines(form.accessories, accById), accLines(purchase), shownAccessories);
   checkPurchaseAccEdit(purchase, acc, { accStock, accById, returns });
+  checkDate(form.date, 'Purchase date');
   const devMap = new Map(devices.map((d) => [d.id, d]));
+  // phones of this purchase that are already sold / sent back can't end up "bought" after that
+  const firstOut = devices
+    .filter((d) => d.purchaseId === purchase.id)
+    .map((d) => (d.status === 'sold' ? d.saleDate : d.status === 'returned' ? d.returnDate : ''))
+    .filter(Boolean)
+    .sort()[0];
+  if (firstOut && form.date > firstOut) throw new Error(`A phone from this purchase was already sold / returned on ${fmtDate(firstOut)} - the purchase date can't be after that.`);
   const inForm = new Set(form.items.filter((i) => i.deviceId).map((i) => i.deviceId));
   const kept = [];
   const removed = [];
@@ -570,6 +630,8 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
     }
   }
   if (!form.items.length && !kept.length && !acc.length) throw new Error('A purchase needs at least one phone or accessory. Delete the purchase instead.');
+  if (form.gstBill) purchaseGstFields(form, 1, settings);
+  const itc = form.gstBill ? { itc: true } : { itc: deleteField() };
 
   const added = form.items.filter((i) => !i.deviceId);
   const sns = await allocateSerials(added.length, settings, devices);
@@ -586,7 +648,7 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
     if (deviceId) {
       const d = devMap.get(deviceId);
       sn = d?.sn || '';
-      batch.update(shopDoc('devices', deviceId), { ...fields, updatedAt: serverTimestamp(), updatedBy: who() });
+      batch.update(shopDoc('devices', deviceId), { ...fields, ...itc, updatedAt: serverTimestamp(), updatedBy: who() });
       if (d?.status === 'sold' && round2(d.purchasePrice) !== fields.purchasePrice) costs.set(deviceId, fields.purchasePrice + num(d.repairCost));
     } else {
       const dRef = newRef('devices');
@@ -594,7 +656,7 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
       sn = sns[n];
       n += 1;
       const sendRepair = Boolean(it.repair?.send);
-      batch.set(dRef, { ...fields, sn, purchaseId: purchase.id, purchaseNo: purchase.purchaseNo, repairCost: 0, status: sendRepair ? 'in_repair' : 'in_stock', hidden: false, ...stamp() });
+      batch.set(dRef, { ...fields, ...(form.gstBill ? { itc: true } : {}), sn, purchaseId: purchase.id, purchaseNo: purchase.purchaseNo, repairCost: 0, status: sendRepair ? 'in_repair' : 'in_stock', hidden: false, ...stamp() });
       if (sendRepair) {
         batch.set(newRef('repairs'), {
           deviceId,
@@ -649,6 +711,7 @@ export async function updatePurchase(purchase, form, { settings, devices, sales,
     otherCharges: round2(form.otherCharges),
     discount: round2(form.discount),
     total,
+    ...purchaseGstFields(form, total, settings, true),
     notes: (form.notes || '').trim(),
     updatedAt: serverTimestamp(),
     updatedBy: who(),
@@ -790,18 +853,56 @@ function saleAccLines(list, accById, accStock, settings) {
   return out;
 }
 
-export async function createSale(form, { settings, sales, devices, accessories = [], accStock = new Map() }) {
-  const hidden = Boolean(form.hidden);
+/** GST input lines for saleTotals: phones (margin scheme when it applies) then accessories. */
+function gstLines(items, acc, settings, devices = null) {
+  const dev = devices ? new Map(devices.map((d) => [d.id, d])) : null;
+  return [
+    ...items.map((i) => {
+      const d = dev?.get(i.deviceId);
+      const buy = i.buyPrice ?? d?.purchasePrice ?? i.cost;
+      return { amount: i.price, cost: num(buy), margin: marginLine(settings, i.condition ?? d?.condition, i.itc ?? d?.itc) };
+    }),
+    ...acc.map((l) => ({ amount: l.amount, cost: 0, margin: false })),
+  ];
+}
+
+/** Writes each line's GST share; margin lines are marked so the invoice, returns and GST report know. */
+function applyGstLines(allLines, g) {
+  g.lines.forEach((l, n) => {
+    const line = allLines[n];
+    line.taxable = l.taxable;
+    line.gst = l.tax;
+    if (l.margin) {
+      line.margin = true;
+      line.gstTaxable = l.gstTaxable;
+    } else {
+      delete line.margin;
+      delete line.gstTaxable;
+    }
+  });
+}
+
+/** Margin-scheme totals on the bill (only when it has margin lines; an edit clears them when it no longer does). */
+function marginFields(g, editing = false) {
+  if (g.marginScheme) return { marginScheme: true, marginTax: g.marginTax, gstTaxable: g.gstTaxable };
+  return editing ? { marginScheme: deleteField(), marginTax: deleteField(), gstTaxable: deleteField() } : {};
+}
+
+export async function createSale(form, { settings, sales, devices, accessories = [], accStock = new Map(), allowPrivate = false }) {
+  const hidden = allowPrivate && Boolean(form.hidden); // private bills are off in MobileShopBill (DataContext PRIVATE_SALES)
   const prefix = hidden ? settings?.cashInvoicePrefix || 'CS-' : settings?.invoicePrefix || 'INV-';
   const kind = hidden ? 'cashSale' : 'sale';
   const deviceMap = new Map(devices.map((d) => [d.id, d]));
   const acc = saleAccLines(form.accessories, new Map(accessories.map((a) => [a.id, a])), accStock, settings);
   if (!form.items.length && !acc.length) throw new Error('Add at least one phone or accessory.');
+  checkDate(form.date, 'Bill date');
+  if (settings?.gstEnabled && num(form.taxPercent) > 0) checkGstin(form.customerGstin, 'Customer');
 
   for (const it of form.items) {
     const d = deviceMap.get(it.deviceId);
     if (!d) throw new Error('A selected device no longer exists.');
     if (d.status !== 'in_stock') throw new Error(`${d.brand} ${d.model} (${d.imei}) is not in stock.`);
+    checkDate(form.date, 'Bill date', [d.purchaseDate, `the day ${deviceName(d)} was bought`]);
   }
 
   const invoiceNo = await nextNumber(kind, prefix, sales.map((s) => s.invoiceNo));
@@ -823,6 +924,8 @@ export async function createSale(form, { settings, sales, devices, accessories =
       condition: d.condition,
       price: round2(it.price),
       cost: round2(num(d.purchasePrice) + num(d.repairCost)),
+      buyPrice: round2(d.purchasePrice), // the margin scheme's "purchase price" (repairs not included)
+      ...(d.itc ? { itc: true } : {}),
       warranty: (it.warranty || '').trim(),
       hsn: d.hsn || settings?.hsnDefault || '8517',
       buyerIdType: it.idType || '',
@@ -831,19 +934,16 @@ export async function createSale(form, { settings, sales, devices, accessories =
     });
   }
 
-  // GST: the form passes the rate it shows (0 for a cash bill when GST is "bank payments only")
-  const subtotal = round2(items.reduce((s, i) => s + i.price, 0) + acc.reduce((s, l) => s + l.amount, 0));
+  // GST: the form passes the rate it shows; used phones can go under the margin scheme
   const rate = num(form.taxPercent);
   const inclusive = rate > 0 && settings?.gstInclusive !== false;
-  const { taxable, tax, total } = billTotals({ subtotal, discount: form.discount, rate, inclusive });
+  const allLines = [...items, ...acc];
+  const g = saleTotals({ lines: gstLines(items, acc, settings), discount: form.discount, rate, inclusive });
+  const { subtotal, taxable, tax, total } = g;
   const customerGstin = (form.customerGstin || '').trim().toUpperCase();
   const split = splitGst(tax, settings?.gstin, customerGstin);
   // discount and GST spread over every line - phones and accessories alike
-  const allLines = [...items, ...acc];
-  spreadLines(allLines.map((i) => i.price ?? i.amount), { discount: form.discount, taxable, tax }).forEach((l, n) => {
-    allLines[n].taxable = l.taxable;
-    allLines[n].gst = l.tax;
-  });
+  applyGstLines(allLines, g);
   const received = round2(Math.min(num(form.received), total));
   const cost = round2(items.reduce((s, i) => s + i.cost, 0) + acc.reduce((s, l) => s + l.cost, 0));
 
@@ -872,6 +972,7 @@ export async function createSale(form, { settings, sales, devices, accessories =
     cgst: split.cgst,
     sgst: split.sgst,
     igst: split.igst,
+    ...marginFields(g),
     customerGstin,
     placeOfSupply: rate > 0 ? split.placeOfSupply : '',
     total,
@@ -978,6 +1079,15 @@ export async function setSaleHidden(sale, hidden, { payments, devices = [], retu
  * The phones on the bill stay the same (to change phones, delete the bill and make a new one).
  */
 export async function updateSale(sale, form, { settings, payments, devices = null }) {
+  checkDate(form.date, 'Bill date');
+  if (num(form.discount) < 0) throw new Error("Discount can't be negative.");
+  if (num(form.taxPercent) > 0) checkGstin(form.customerGstin, 'Customer');
+  if (devices) {
+    for (const it of sale.items) {
+      const d = devices.find((x) => x.id === it.deviceId);
+      if (d?.purchaseDate) checkDate(form.date, 'Bill date', [d.purchaseDate, `the day ${deviceName(d)} was bought`]);
+    }
+  }
   // phones that came back on a credit note are no longer on this bill - leave them alone
   const onBill = devices ? new Set(devices.filter((d) => d.saleId === sale.id).map((d) => d.id)) : null;
   const byDevice = new Map(form.items.map((i) => [i.deviceId, i]));
@@ -1002,17 +1112,16 @@ export async function updateSale(sale, form, { settings, payments, devices = nul
     if (rate <= 0) throw new Error(`${l.name}: enter the selling price.`);
     return { ...l, rate, amount: round2(lineQty(l) * rate), warranty: (f.warranty ?? l.warranty ?? '').trim() };
   });
-  const subtotal = round2(items.reduce((s, i) => s + i.price, 0) + acc.reduce((s, l) => s + l.amount, 0));
   const rate = num(form.taxPercent);
   const inclusive = rate > 0 && (sale.tax > 0 ? sale.gstInclusive !== false : settings?.gstInclusive !== false);
-  const { taxable, tax, total } = billTotals({ subtotal, discount: form.discount, rate, inclusive });
+  const allLines = [...items, ...acc];
+  // a bill keeps the scheme it was made under (margin scheme only if it already had it)
+  const scheme = { gstMarginUsed: Boolean(sale.marginScheme) };
+  const g = saleTotals({ lines: gstLines(items, acc, scheme, devices), discount: form.discount, rate, inclusive });
+  const { subtotal, taxable, tax, total } = g;
   const customerGstin = (form.customerGstin || '').trim().toUpperCase();
   const split = splitGst(tax, settings?.gstin, customerGstin);
-  const allLines = [...items, ...acc];
-  spreadLines(allLines.map((i) => i.price ?? i.amount), { taxable, tax }).forEach((l, n) => {
-    allLines[n].taxable = l.taxable;
-    allLines[n].gst = l.tax;
-  });
+  applyGstLines(allLines, g);
   const linked = payments.filter((p) => p.refType === 'sale' && p.refId === sale.id);
   const received = round2(linked.reduce((s, p) => s + num(p.amount), 0));
   if (received < total - 0.004 && !form.partyId) throw new Error('Amount received is less than the new total. Select a party so the balance is on their account.');
@@ -1039,6 +1148,7 @@ export async function updateSale(sale, form, { settings, payments, devices = nul
     cgst: split.cgst,
     sgst: split.sgst,
     igst: split.igst,
+    ...marginFields(g, true),
     placeOfSupply: rate > 0 ? split.placeOfSupply : '',
     total,
     cost,
@@ -1117,7 +1227,9 @@ export async function createReturn(kind, bill, form, { settings, returns, device
     }
     if (!(num(form.values.get(id)) > 0)) throw new Error('Every returned phone needs an amount more than 0.');
   }
+  checkDate(form.date, 'Return date', [bill.date, `the bill date`]);
   const t = returnTotals(kind, bill, noteLines(kind, bill, form.values, devMap), accNote);
+  if (kind === 'purchase') checkPurchaseReturnValues(t);
   if (kind === 'sale') {
     const over = t.items.find((i) => i.value > i.billed + 0.004);
     if (over) throw new Error(`${over.brand} ${over.model}: the return amount can't be more than its bill value (${round2(over.billed)}).`);
@@ -1197,6 +1309,20 @@ export async function createReturn(kind, bill, form, { settings, returns, device
 }
 
 /**
+ * A supplier gives back at most what was paid for the item: a debit note worth more than the purchase
+ * price would book a "gain" and money that never came in.
+ */
+function checkPurchaseReturnValues(t) {
+  for (const i of t.items) {
+    if (i.value > num(i.price) + 0.004) throw new Error(`${i.brand} ${i.model}: the return value can't be more than its purchase price (${round2(i.price)}).`);
+  }
+  for (const l of t.accessories) {
+    const paid = round2(num(l.rate) * lineQty(l));
+    if (l.value > paid + 0.004) throw new Error(`${l.name}: the return value can't be more than what these pieces cost (${paid}).`);
+  }
+}
+
+/**
  * Accessory lines of a new note from the form: accValues = Map(accessoryId → { qty, serials, value }).
  * Sales returns: only pieces still on the bill (not already returned).
  * Purchase returns: only pieces of this purchase that are in stock now.
@@ -1272,7 +1398,9 @@ export async function updateReturn(note, form, { bill, payments }) {
     return { ...base, value: num(form.accValues?.get(i.accessoryId) ?? i.value) };
   });
   if (accNote.some((l) => !(l.value > 0))) throw new Error('Every returned accessory needs an amount more than 0.');
+  checkDate(form.date, 'Return date', [note.billDate || bill?.date, 'the bill date']);
   const t = returnTotals(note.kind, bill || note, lines, accNote);
+  if (note.kind === 'purchase') checkPurchaseReturnValues(t);
   t.accessories = t.accessories.map(({ amount, ...l }) => l); // the bill line's amount is not part of the note
   if (note.kind === 'sale') {
     const over = [...t.items, ...t.accessories].find((i) => i.billed != null && i.value > i.billed + 0.004);
@@ -1359,6 +1487,7 @@ export async function updateDevice(id, data, label = '') {
 /* ------------------------------------------------------------------ repairs */
 
 export async function sendToRepair({ device, partyId, partyName, repairer, issue, date }) {
+  checkDate(date, 'Sent date', [device.purchaseDate, 'the day the phone was bought']);
   const batch = writeBatch(db);
   batch.set(newRef('repairs'), {
     deviceId: device.id,
@@ -1380,6 +1509,8 @@ export async function sendToRepair({ device, partyId, partyName, repairer, issue
 }
 
 export async function completeRepair(repair, { cost, date, notes, paid, mode, accountId }) {
+  checkDate(date, 'Received back date', [repair.sentDate, 'the day it was sent']);
+  if (num(cost) < 0) throw new Error("Repair cost can't be negative.");
   const batch = writeBatch(db);
   const c = round2(cost);
   const p = round2(Math.min(num(paid), c));
@@ -1431,6 +1562,12 @@ export async function cancelRepair(repair) {
  * (and the bill's profit, if the phone is already sold). Payments to the repairer are edited on Payments.
  */
 export async function updateRepair(repair, form, { devices, sales, payments = [] }) {
+  const dev = devices.find((x) => x.id === repair.deviceId);
+  checkDate(form.sentDate, 'Sent date', [dev?.purchaseDate, 'the day the phone was bought']);
+  if (repair.status === 'done') {
+    checkDate(form.doneDate, 'Received back date', [form.sentDate, 'the day it was sent']);
+    if (num(form.cost) < 0) throw new Error("Repair cost can't be negative.");
+  }
   const batch = writeBatch(db);
   const data = {
     partyId: form.partyId || null,
@@ -1483,7 +1620,22 @@ export async function deleteRepair(repair, { devices, sales, payments }) {
 
 /* ------------------------------------------------------------------ simple collections */
 
+/** An Indian mobile: 10 digits starting 6-9 (a +91 / 0 in front is fine). '' when it is fine or empty. */
+export function phoneProblem(v) {
+  const raw = String(v || '').trim();
+  if (!raw) return '';
+  const d = raw.replace(/[\s-]/g, '').replace(/^(\+?91|0)(?=\d{10}$)/, '');
+  if (!/^\d+$/.test(d)) return 'Use digits only, e.g. 98765 43210.';
+  if (d.length !== 10) return `A mobile number has 10 digits (this has ${d.length}).`;
+  if (!/^[6-9]/.test(d)) return 'An Indian mobile number starts with 6, 7, 8 or 9.';
+  return '';
+}
+
 export async function saveParty(party) {
+  if (!(party.name || '').trim()) throw new Error('Enter the party name.');
+  const ph = phoneProblem(party.phone);
+  if (ph) throw new Error(`Mobile: ${ph}`);
+  checkGstin(party.gstin, 'Party');
   const data = {
     name: party.name.trim(),
     phone: (party.phone || '').trim(),
@@ -1529,11 +1681,12 @@ export async function saveBank(bank) {
   if (bank.id) {
     await updateDoc(shopDoc('banks', bank.id), data);
     logActivity({ action: 'update', entity: 'bank', refId: bank.id, refNo: data.name });
-    return;
+    return bank.id;
   }
   const ref = newRef('banks');
   await setDoc(ref, { ...data, createdAt: serverTimestamp(), createdBy: who() });
   logActivity({ action: 'create', entity: 'bank', refId: ref.id, refNo: data.name });
+  return ref.id;
 }
 
 export async function deleteBank(id, name = '') {
@@ -1542,6 +1695,9 @@ export async function deleteBank(id, name = '') {
 }
 
 export async function savePayment(p) {
+  checkDate(p.date, 'Payment date');
+  if (!(num(p.amount) > 0)) throw new Error('Enter an amount more than 0.');
+  checkAccount(p.mode, p.accountId);
   const data = {
     direction: p.direction,
     amount: round2(p.amount),
@@ -1554,7 +1710,7 @@ export async function savePayment(p) {
     refId: p.refId || null,
     refNo: p.refNo || '',
     note: (p.note || '').trim(),
-    hidden: Boolean(p.hidden),
+    hidden: false, // no private payments in MobileShopBill
     ...(p.billId ? { billId: p.billId } : {}),
     updatedAt: serverTimestamp(), updatedBy: who(),
   };
@@ -1575,6 +1731,7 @@ export async function deletePayment(id, p = {}) {
 }
 
 export async function updateTransfer(id, { fromAccountId, toAccountId, amount, date, note }) {
+  checkDate(date, 'Transfer date');
   await updateDoc(shopDoc('payments', id), {
     fromAccountId,
     toAccountId,
@@ -1589,6 +1746,7 @@ export async function updateTransfer(id, { fromAccountId, toAccountId, amount, d
 }
 
 export async function saveTransfer({ fromAccountId, toAccountId, amount, date, note }) {
+  checkDate(date, 'Transfer date');
   await setDoc(newRef('payments'), {
     direction: 'transfer',
     fromAccountId,
@@ -1608,6 +1766,9 @@ export async function saveTransfer({ fromAccountId, toAccountId, amount, date, n
 }
 
 export async function saveExpense(e) {
+  checkDate(e.date, 'Expense date');
+  if (!(num(e.amount) > 0)) throw new Error('Enter an amount more than 0.');
+  checkAccount(e.mode, e.accountId);
   const data = {
     date: e.date,
     category: e.category,
@@ -1676,7 +1837,7 @@ export const AUDIT_KEEP_DAYS = 15;
 const auditExpiry = () => Timestamp.fromMillis(Date.now() + AUDIT_KEEP_DAYS * 86400000);
 
 /** Starts an audit with a snapshot of everything that should be on the shelf right now. */
-export async function startAudit({ devices, by, note }) {
+export async function startAudit({ devices, by, note, accExpected = [] }) {
   const expected = devices
     .filter((d) => d.status === 'in_stock')
     .map((d) => ({
@@ -1695,17 +1856,23 @@ export async function startAudit({ devices, by, note }) {
     startedBy: by || '',
     note: (note || '').trim(),
     expected,
+    accExpected, // accessories in stock when the audit started (#38)
+    accCounts: {},
     scans: [],
     expireAt: auditExpiry(), // also usable by a Firestore TTL policy on this field
     ...stamp(),
   });
-  logActivity({ action: 'audit-start', entity: 'audit', refId: ref.id, note: `${expected.length} phones to check` });
+  logActivity({ action: 'audit-start', entity: 'audit', refId: ref.id, note: `${expected.length} phones${accExpected.length ? ` · ${accExpected.length} accessories` : ''} to check` });
   return ref.id;
 }
 
 /** scan = { code, at (ms), by, manual? } */
 export const addAuditScan = (id, scan) =>
   updateDoc(shopDoc('audits', id), { scans: arrayUnion(scan), updatedAt: serverTimestamp(), updatedBy: who() });
+
+/** How many pieces of a quantity-tracked accessory were counted on the shelf (null clears it). */
+export const setAuditAccCount = (id, accessoryId, n) =>
+  updateDoc(shopDoc('audits', id), { [`accCounts.${accessoryId}`]: n === null ? deleteField() : Math.max(0, Math.round(Number(n) || 0)), updatedAt: serverTimestamp(), updatedBy: who() });
 
 export const removeAuditScans = (id, scans) =>
   updateDoc(shopDoc('audits', id), { scans: arrayRemove(...scans), updatedAt: serverTimestamp(), updatedBy: who() });
@@ -1721,6 +1888,7 @@ export const completeAudit = (id, result, by) =>
       missing: result.missing.length,
       soldDuring: result.soldDuring.length,
       extra: result.extras.length,
+      accessoriesOff: (result.accessories || []).filter((a) => a.diff !== null && a.diff !== 0).length,
     },
     completedBy: by || '',
     completedAt: serverTimestamp(),
@@ -1747,3 +1915,73 @@ export async function saveSettings(data) {
 
 export const savePasskeyHash = (hash) =>
   setDoc(shopDoc('settings', 'secure'), { passkeyHash: hash, updatedAt: serverTimestamp(), updatedBy: who() }, { merge: true });
+
+/* ------------------------------------------------------------------ restore (#29) */
+
+/** What a restore brings back. Team, stock audits and the activity log are not restored. */
+export const RESTORE_SETS = ['parties', 'banks', 'accessories', 'purchases', 'devices', 'sales', 'returns', 'repairs', 'payments', 'expenses', 'stockAdjustments', 'attachments'];
+const BUSINESS_SETS = ['parties', 'banks', 'accessories', 'purchases', 'devices', 'sales', 'returns', 'repairs', 'payments', 'expenses', 'stockAdjustments'];
+
+/** Times were saved as ISO text in the backup; they go back in as Firestore times. */
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+function revive(v) {
+  if (typeof v === 'string' && ISO_TIME.test(v)) return Timestamp.fromDate(new Date(v));
+  if (Array.isArray(v)) return v.map(revive);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, revive(x)]));
+  return v;
+}
+
+/** Reads and checks a backup file; returns { backup, counts } or throws a plain message. */
+export function readBackup(text) {
+  let b;
+  try {
+    b = JSON.parse(text);
+  } catch {
+    throw new Error('This is not a backup file (it could not be read).');
+  }
+  if (!b || typeof b !== 'object' || !b.collections || typeof b.collections !== 'object') throw new Error('This is not a MobileShopBill backup file.');
+  const counts = {};
+  for (const k of RESTORE_SETS) {
+    const list = b.collections[k];
+    if (list === undefined) continue;
+    if (!Array.isArray(list)) throw new Error(`The backup file is damaged (${k}).`);
+    if (list.some((d) => !d || typeof d !== 'object' || typeof d.id !== 'string' || !d.id || d.id.includes('/'))) throw new Error(`The backup file is damaged (${k}).`);
+    counts[k] = list.length;
+  }
+  if (!Object.values(counts).some((n) => n > 0)) throw new Error('The backup file has no records to restore.');
+  return { backup: b, counts };
+}
+
+/**
+ * Puts a backup back - only into a shop with no records yet (a new shop), so nothing is ever
+ * overwritten or doubled. Records keep their ids, so bills, payments and phones stay linked.
+ */
+export async function restoreBackup(backup, { raw, onProgress } = {}) {
+  const used = BUSINESS_SETS.filter((k) => (raw?.[k]?.length || 0) > 0);
+  if (used.length) throw new Error('Restore works only into an empty shop. This shop already has records - create a new shop and restore there.');
+  const jobs = [];
+  for (const k of RESTORE_SETS) for (const d of backup.collections[k] || []) jobs.push([k, d]);
+  // small batches for ID-proof images (big documents), 400 records per batch for the rest
+  let done = 0;
+  let i = 0;
+  while (i < jobs.length) {
+    const size = jobs[i][0] === 'attachments' ? 8 : 400;
+    const part = [];
+    while (i < jobs.length && part.length < size && (jobs[i][0] === 'attachments') === (size === 8)) part.push(jobs[i++]);
+    const batch = writeBatch(db);
+    for (const [k, d] of part) {
+      const { id, ...data } = d;
+      batch.set(shopDoc(k, id), revive(data));
+    }
+    await batch.commit();
+    done += part.length;
+    onProgress?.(done, jobs.length);
+  }
+  // shop settings: logo, bill prefixes, GST, labels, templates… (the shop keeps the name it has now)
+  if (backup.settings && typeof backup.settings === 'object') {
+    const { updatedAt, updatedBy, shopName, ...rest } = backup.settings; // eslint-disable-line no-unused-vars
+    if (Object.keys(rest).length) await setDoc(shopDoc('settings', 'shop'), { ...revive(rest), updatedAt: serverTimestamp(), updatedBy: who() }, { merge: true });
+  }
+  logActivity({ action: 'restore', entity: 'settings', note: `${jobs.length} records restored from a backup of ${String(backup.exportedAt || '').slice(0, 10) || 'unknown date'}` });
+  return jobs.length;
+}

@@ -27,6 +27,21 @@ export default function Sales() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
 
+  // what came back on credit notes, per bill: the list shows each bill net of its returns
+  const back = useMemo(() => {
+    const m = new Map();
+    for (const r of data.returns) {
+      if (r.kind !== 'sale') continue;
+      const b = m.get(r.billId) || { total: 0, profit: 0 };
+      b.total += num(r.total);
+      b.profit += num(r.profit);
+      m.set(r.billId, b);
+    }
+    return m;
+  }, [data.returns]);
+  const netTotal = (x) => round2(num(x.total) - (back.get(x.id)?.total || 0));
+  const netProfit = (x) => round2(num(x.profit) - (back.get(x.id)?.profit || 0));
+
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase();
     return sales
@@ -35,7 +50,7 @@ export default function Sales() {
         const due = round2(num(x.due));
         if (status === 'due') return due > 0;
         if (status === 'paid') return due <= 0;
-        if (status === 'private') return x.hidden;
+        if (status === 'private') return privacy.enabled && x.hidden;
         if (status === 'returned') return x.returnedCount > 0;
         return true;
       })
@@ -49,18 +64,21 @@ export default function Sales() {
           accMatches(x, s),
       )
       .sort(byDateDesc);
-  }, [sales, range, q, status]);
+  }, [sales, range, q, status, privacy.enabled]);
 
+  // totals net of returns; money still to come in and refunds still owed are kept apart (never netted)
   const tot = rows.reduce(
     (a, x) => ({
-      total: a.total + num(x.total),
+      gross: a.gross + num(x.total),
+      total: a.total + netTotal(x),
       received: a.received + num(x.received) + num(x.advance) + num(x.credit),
-      due: a.due + num(x.due),
+      due: a.due + Math.max(0, round2(num(x.due))),
+      refund: a.refund + Math.max(0, -round2(num(x.due))),
       returned: a.returned + num(x.returned),
-      profit: a.profit + num(x.profit),
+      profit: a.profit + netProfit(x),
       devices: a.devices + billUnits(x),
     }),
-    { total: 0, received: 0, profit: 0, devices: 0, due: 0, returned: 0 },
+    { gross: 0, total: 0, received: 0, profit: 0, devices: 0, due: 0, refund: 0, returned: 0 },
   );
 
   const pg = usePaged(rows, {
@@ -70,8 +88,8 @@ export default function Sales() {
       (x) => x.invoiceNo,
       (x) => x.customerName,
       (x) => billItemsText(x),
-      (x) => num(x.total),
-      ...(showProfit ? [(x) => num(x.profit)] : []),
+      (x) => netTotal(x),
+      ...(showProfit ? [(x) => netProfit(x)] : []),
       (x) => round2(num(x.due)),
     ],
   });
@@ -88,8 +106,9 @@ export default function Sales() {
       { header: 'Customer', key: 'cust' },
       { header: 'Devices', key: 'devices' },
       { header: 'Mode', key: 'mode' },
-      { header: 'Total', key: 'total', money: true },
+      { header: 'Bill total', key: 'total', money: true },
       { header: 'Returned', key: 'returned', money: true },
+      { header: 'Net', key: 'net', money: true },
       { header: 'Received', key: 'received', money: true },
       { header: 'Due', key: 'due', money: true },
       ...(showProfit ? [{ header: 'Profit', key: 'profit', money: true }] : []),
@@ -103,10 +122,11 @@ export default function Sales() {
       total: x.total,
       received: num(x.received) + num(x.advance) + num(x.credit),
       returned: x.returned || '',
+      net: netTotal(x),
       due: round2(num(x.due)),
-      profit: x.profit,
+      profit: netProfit(x),
     })),
-    foot: { date: 'Total', devices: `${tot.devices} items`, total: tot.total, received: tot.received, due: tot.due, returned: tot.returned, profit: tot.profit },
+    foot: { date: 'Total', devices: `${tot.devices} items`, total: tot.gross, net: tot.total, received: tot.received, due: round2(tot.due - tot.refund), returned: tot.returned, profit: tot.profit },
   });
 
   // standard register: bill-wise + item-wise (every IMEI), as filtered on screen
@@ -144,14 +164,14 @@ export default function Sales() {
     { value: 'due', label: 'Due' },
     { value: 'paid', label: 'Paid' },
     { value: 'returned', label: 'Returns' },
-    ...(privacy.unlocked ? [{ value: 'private', label: 'Private' }] : []),
+    ...(privacy.enabled && privacy.unlocked ? [{ value: 'private', label: 'Private' }] : []),
   ];
 
   return (
     <div className="page">
       <PageHeader
         title="Sales"
-        subtitle={`${rows.length} bill(s) · ${tot.devices} item(s) · ${money(tot.total)}`}
+        subtitle={`${rows.length} bill(s) · ${tot.devices} item(s) · ${money(tot.total)}${tot.returned ? ` net of ${money(tot.returned)} returns` : ''}`}
         actions={
           <Link to="/sales/new" className="btn btn-primary">
             <Plus size={16} /> New Sale
@@ -180,7 +200,7 @@ export default function Sales() {
                   <th>Invoice</th>
                   <th>Customer</th>
                   <th>Devices</th>
-                  <th className="num">Total</th>
+                  <th className="num" title="Bill total less returns">Net total</th>
                   {showProfit && <th className="num">Profit</th>}
                   <th className="num">Status</th>
                   <th className="actions">Actions</th>
@@ -193,7 +213,7 @@ export default function Sales() {
                     <tr key={x.id} className="clickable" onClick={() => navigate(`/sales/${x.id}`)}>
                       <td className="tnum">{fmtDate(x.date)}</td>
                       <td className="cell-main">
-                        {x.invoiceNo} {x.hidden && <EyeOff size={13} aria-label="Private" />}
+                        {x.invoiceNo} {privacy.enabled && x.hidden && <EyeOff size={13} aria-label="Private" />}
                       </td>
                       <td>
                         <div>{x.customerName}</div>
@@ -203,8 +223,11 @@ export default function Sales() {
                         {billItemNames(x).slice(0, 2).join(', ')}
                         {billItemNames(x).length > 2 && <span className="muted"> +{billItemNames(x).length - 2}</span>}
                       </td>
-                      <td className="num cell-main">{money(x.total)}</td>
-                      {showProfit && <td className="num">{money(x.profit)}</td>}
+                      <td className="num cell-main">
+                        {money(netTotal(x))}
+                        {back.has(x.id) && <div className="cell-sub">bill {money(x.total)} − returns {money(back.get(x.id).total)}</div>}
+                      </td>
+                      {showProfit && <td className="num">{money(netProfit(x))}</td>}
                       <td className="num">
                         <div className="row" style={{ gap: 4, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
                           {x.returnedCount > 0 && <span className="chip plain" title={`${money(x.returned)} returned`}>{x.returnedCount >= billUnits(x) ? 'Returned' : `${x.returnedCount} returned`}</span>}
@@ -237,7 +260,10 @@ export default function Sales() {
                   <td colSpan={4}>Total</td>
                   <td className="num">{money(tot.total)}</td>
                   {showProfit && <td className="num">{money(tot.profit)}</td>}
-                  <td className="num">{money(tot.due)} due</td>
+                  <td className="num">
+                    {money(tot.due)} due
+                    {tot.refund > 0.004 && <div className="cell-sub">{money(tot.refund)} refund owed</div>}
+                  </td>
                   <td />
                 </tr>
               </tfoot>

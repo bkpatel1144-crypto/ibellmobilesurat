@@ -5,7 +5,7 @@ import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/Layout';
 import { Field, Segmented, Empty, SkeletonPage } from '../components/ui';
-import PaymentFields from '../components/PaymentFields';
+import PaymentFields, { payAccountError } from '../components/PaymentFields';
 import { createReturn, updateReturn, CASH_ACCOUNT } from '../lib/db';
 import { REASONS, KIND_LABEL, NOTE_TITLE, returnTotals, returnableSaleLines, returnablePurchaseLines, returnOf, saleLineValue, suggestedRefund, otherOpenDue } from '../lib/returns';
 import { money, num, round2, today, fmtDate, cleanImei, amountText } from '../lib/format';
@@ -155,7 +155,7 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
     date: note?.date || today(),
     reason: note?.reason || REASONS[note?.kind || startKind][0],
     notes: note?.notes || '',
-    refund: null, // null = follow the suggestion
+    refund: '', // cash back / refund is only what the user enters (walk-in sales: always the full amount)
     mode: 'Cash',
     accountId: CASH_ACCOUNT,
   }));
@@ -173,7 +173,7 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
   const before = bill ? round2(num(bill.due)) : 0;
   const others = bill && !editing ? otherOpenDue(bills, bill) : 0;
   const suggest = t ? suggestedRefund(kind, bill, t.total, before + others) : 0;
-  const refund = walkIn ? t?.total || 0 : f.refund === null ? suggest : num(f.refund);
+  const refund = walkIn ? t?.total || 0 : num(f.refund);
   const party = bill ? (sale ? bill.customerName : bill.partyName) : '';
   const own = round2(before - (t?.total || 0) + refund);
   const toOthers = own < -0.004 ? round2(Math.min(-own, others)) : 0;
@@ -187,7 +187,7 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
   if (!walkIn) {
     if (!t?.total) refundHint = 'Tick a phone or accessory and enter its return value first';
     else if (suggest > 0) {
-      refundHint = `Suggested ${money(suggest)}: ${sale ? 'they paid' : 'you paid'} more than ${sale ? 'they owe' : 'you owe'} now${others > 0.004 ? ` (after their other open bills of ${money(others)})` : ''}. Less stays as credit with them.`;
+      refundHint = `${sale ? 'They paid' : 'You paid'} ${money(suggest)} more than ${sale ? 'they owe' : 'you owe'} after this return${others > 0.004 ? ` (after their other open bills of ${money(others)})` : ''}. Enter the cash ${sale ? 'you give back' : 'you actually got back'} - anything not given back stays as credit with them.`;
     } else {
       const here = Math.max(0, before);
       const where = [here > 0.004 && `${money(here)} on this bill`, others > 0.004 && `${money(others)} on other bills`].filter(Boolean).join(' and ');
@@ -204,7 +204,7 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
     const only = deviceId ? ls.filter((l) => l.deviceId === deviceId) : ls.length === 1 && !accId && !accLeft ? ls : [];
     setPicked(Object.fromEntries(only.map((l) => [l.deviceId, String(sale ? saleLineValue(b, l) : num(l.price))])));
     setAccPick(deviceId ? {} : startPick(b, accId, serial));
-    setF((x) => ({ ...x, refund: null }));
+    setF((x) => ({ ...x, refund: '' }));
     setQ('');
   };
 
@@ -266,6 +266,17 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
     for (const l of lines) {
       if (!(l.value > 0)) errs.push(`${l.brand} ${l.model}: enter its return value (more than ₹0 - usually ${sale ? 'its bill value' : 'the price you bought it for'}; cash back is separate).`);
       else if (sale && l.value > fullValue(l) + 0.004) errs.push(`${l.brand} ${l.model}: can't be more than its bill value ${money(fullValue(l))}.`);
+      else if (!sale && l.value > num(l.price) + 0.004) errs.push(`${l.brand} ${l.model}: can't be more than what you paid for it (${money(l.price)}).`);
+    }
+    for (const { line: l } of accChosen) {
+      if (!sale && l.qty > 0 && l.value > round2(num(l.rate) * l.qty) + 0.004) errs.push(`${l.name}: can't be more than what these pieces cost (${money(num(l.rate) * l.qty)}).`);
+    }
+    if (!f.date) errs.push('Enter the return date.');
+    else if (f.date > today()) errs.push(`The return date can't be in the future (${fmtDate(f.date)}).`);
+    else if (bill && f.date < (bill.date || '')) errs.push(`The return date can't be before the bill date (${fmtDate(bill.date)}).`);
+    if (!editing && refund > 0) {
+      const accErr = payAccountError(f.mode, f.accountId, data.accounts);
+      if (accErr) errs.push(accErr);
     }
     if (!editing && t && refund > t.total + 0.004) errs.push('Refund is more than the return total.');
     if (!editing && refund < 0) errs.push('Refund cannot be negative.');
@@ -317,7 +328,7 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
   const already = bill && !editing ? bill.items.filter((it) => !returnable.some((r) => r.deviceId === it.deviceId)) : [];
 
   return (
-    <form className="page" onSubmit={save}>
+    <form className="page" onSubmit={save} noValidate>
       <PageHeader
         title={title}
         subtitle={sale ? `${NOTE_TITLE.sale} · items come back to stock, the customer is refunded or credited` : `${NOTE_TITLE.purchase} · items go back to the supplier, they refund you or owe you less`}
@@ -576,7 +587,7 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
                 <div className="stack">
                   <div className="form-grid">
                     <Field label="Return date" required>
-                      <input className="input" type="date" value={f.date} min={bill.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+                      <input className="input" type="date" max={today()} value={f.date} min={bill.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
                     </Field>
                     <Field label="Reason">
                       <select className="select" value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}>
@@ -602,14 +613,17 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
                             <input
                               className="input num"
                               inputMode="decimal"
-                              value={walkIn ? String(t.total) : f.refund === null ? String(suggest) : f.refund}
+                              value={walkIn ? String(t.total) : f.refund}
                               onChange={(e) => setF({ ...f, refund: amountText(e.target.value) })}
                               disabled={walkIn}
+                              placeholder="0"
                             />
-                            {!walkIn && <button type="button" className="btn btn-sm" onClick={() => setF({ ...f, refund: '0' })}>None</button>}
+                            {!walkIn && suggest > 0 && num(f.refund) !== suggest && (
+                              <button type="button" className="btn btn-sm" onClick={() => setF({ ...f, refund: String(suggest) })}>Use {money(suggest)}</button>
+                            )}
                           </div>
                         </Field>
-                        {refund > 0 && <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} modeLabel={sale ? 'Refund by' : 'Received by'} />}
+                        {refund > 0 && <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} modeLabel={sale ? 'Refund by' : 'Received by'} out={sale ? refund : 0} />}
                       </div>
                     </div>
                   )}
@@ -634,8 +648,16 @@ function ReturnForm({ noteId, startKind, startBill, startDevice, startAcc, start
                   {!editing && (
                     <>
                       <div className="totals-sep"><span className="muted">Bill now · {balLabel(before)}</span><span className="num">{money(Math.abs(before))}</span></div>
-                      <div><span className="muted">Less this return</span><span className="num">− {money(t.total)}</span></div>
-                      <div><span className="muted">{sale ? 'Cash refund now' : 'Cash back now'}</span><span className="num">{refund > 0 ? '+ ' : ''}{money(refund)}</span></div>
+                      <div>
+                        <span className="muted">
+                          This return ·{' '}
+                          {sale
+                            ? before > 0.004 ? `${party || 'customer'} owes you less` : `you owe ${party || 'customer'} more`
+                            : before > 0.004 ? `you owe ${party} less` : `${party} owes you more`}
+                        </span>
+                        <span className="num">{money(t.total)}</span>
+                      </div>
+                      {refund > 0 && <div><span className="muted">{sale ? `Cash refund to ${party || 'customer'} now` : `Cash back from ${party} now`}</span><span className="num">{money(refund)}</span></div>}
                       {toOthers > 0 && <div><span className="muted">Goes against other open bills</span><span className="num">{money(toOthers)}</span></div>}
                       <div className="after"><span>After · {balLabel(after)}</span><span className="num">{money(Math.abs(after))}</span></div>
                     </>

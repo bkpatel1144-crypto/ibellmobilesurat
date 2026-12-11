@@ -68,7 +68,7 @@ export const lineMax = (kind, bill, it) => (kind === 'sale' ? saleLineValue(bill
  * Builds the note's lines and totals.
  *   lines: [{ ...billLine, value, cost }]   value = amount credited for the phone
  * Sales: GST comes off in the same share as the value (a full return reverses all of that line's GST).
- * Purchases carry no GST in this app (phones are mostly bought from individuals).
+ * Purchases: no output GST; when the purchase had input GST (supplier tax invoice), that share is reversed.
  */
 export function returnTotals(kind, bill, lines, accessoryLines = []) {
   const items = lines.map((l) => {
@@ -77,7 +77,9 @@ export function returnTotals(kind, bill, lines, accessoryLines = []) {
     const billed = saleLineValue(bill, l);
     const lineTaxable = saleLineTaxable(bill, l);
     const taxable = num(bill.tax) > 0 && billed ? round2((lineTaxable * value) / billed) : value;
-    return { ...l, billed, value, taxable, gst: round2(value - taxable) };
+    // margin-scheme phone: the GST value comes back in the same share as the money
+    const marginPart = l.margin ? { gstTaxable: billed ? round2((num(l.gstTaxable) * value) / billed) : 0 } : {};
+    return { ...l, ...marginPart, billed, value, taxable, gst: round2(value - taxable) };
   });
   // accessory lines: { ...billLine (whole line: amount, taxable, gst), qty returned, billQty, serials, value, cost }
   const accessories = accessoryLines.map((l) => {
@@ -98,7 +100,15 @@ export function returnTotals(kind, bill, lines, accessoryLines = []) {
   const cgst = igst ? 0 : round2(tax / 2);
   const sgst = igst ? 0 : round2(tax - cgst);
   const cost = round2(all.reduce((s, i) => s + num(i.cost), 0));
+  const margin = kind === 'sale' && all.some((i) => i.margin);
+  // debit note on a purchase with input GST: that share of the input tax is reversed
+  const ir = kind === 'purchase' ? num(bill.inputTaxPercent) : 0;
+  const inputTax = ir > 0 && num(bill.inputTax) > 0 ? round2(total - total / (1 + ir / 100)) : 0;
+  const inputIgst = inputTax && num(bill.inputIgst) > 0 ? inputTax : 0;
   return {
+    ...(inputTax ? { inputTax, inputTaxPercent: ir, inputTaxable: round2(total - inputTax), inputIgst, inputCgst: inputIgst ? 0 : round2(inputTax / 2), inputSgst: inputIgst ? 0 : round2(inputTax - round2(inputTax / 2)) } : {}),
+    // GST value of the note when margin-scheme phones are on it (otherwise it equals taxable)
+    ...(margin ? { gstTaxable: round2(all.reduce((s, i) => s + (i.margin ? num(i.gstTaxable) : num(i.taxable)), 0)) } : {}),
     items,
     accessories,
     total,

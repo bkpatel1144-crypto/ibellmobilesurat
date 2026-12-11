@@ -161,7 +161,7 @@ export default function PartyView() {
     ],
     foot: { date: 'Total', debit: ledger.debit, credit: ledger.credit, bal: balText(ledger.closing) },
     summary: [
-      ['Closing balance', `Rs. ${plain(Math.abs(ledger.closing))}`],
+      ['Closing balance', `₹${plain(Math.abs(ledger.closing))}`],
       ['Status', ledger.closing > 0.004 ? 'Receivable from party' : ledger.closing < -0.004 ? 'Payable to party' : 'Settled'],
     ],
     landscape: true,
@@ -391,7 +391,7 @@ export default function PartyView() {
       </div>
 
       {confirmDialog}
-      <PartyForm open={editing} party={party} onClose={() => setEditing(false)} />
+      <PartyForm open={editing} party={party} onClose={(r) => { setEditing(false); if (r?.deleted) navigate('/parties'); }} />
       <PaymentForm open={Boolean(payPreset)} preset={payPreset} onClose={() => setPayPreset(null)} />
     </div>
   );

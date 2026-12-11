@@ -102,7 +102,7 @@ export const canShareFiles = (file) => {
   }
 };
 
-function download(file) {
+export function download(file) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = file.name;

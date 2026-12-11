@@ -30,7 +30,7 @@ export default function SendRepairModal({ device, onClose }) {
 
   return (
     <Modal open={Boolean(device)} onClose={() => onClose(false)} title="Send to repair" subtitle={device && `${deviceName(device)} · ${device.imei}`}>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <Field label="Repairer (party)">
           <PartySelect
             value={f.partyId}
@@ -50,7 +50,7 @@ export default function SendRepairModal({ device, onClose }) {
             <input className="input" value={f.issue} onChange={(e) => setF({ ...f, issue: e.target.value })} />
           </Field>
           <Field label="Sent on">
-            <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+            <input className="input" type="date" max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
           </Field>
         </div>
         <div className="modal-foot" style={{ marginTop: 0 }}>

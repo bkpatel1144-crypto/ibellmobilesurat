@@ -1,4 +1,4 @@
-import { num, round2, byDateAsc } from './format';
+import { num, round2, byDateAsc, today } from './format';
 import { billCountText, billItemsText } from './accessories';
 import { CASH_ACCOUNT } from './db';
 
@@ -165,18 +165,27 @@ export function accountEntries(accountId, { payments, expenses }) {
 
 const base = (p) => ({ id: p.id, date: p.date, createdAt: p.createdAt, ref: p.refNo || '', mode: p.mode });
 
+/** Account book. closing = the balance today: entries dated after today are listed (marked
+ *  future) but do not change today's cash / bank balance. */
 export function accountLedger(account, data) {
   const rows = accountEntries(account.id, data);
+  const t = today();
   let bal = num(account.openingBalance);
+  let now = bal;
   let tin = 0;
   let tout = 0;
   for (const r of rows) {
     bal += r.in - r.out;
+    r.balance = round2(bal);
+    if ((r.date || '') > t) {
+      r.future = true;
+      continue;
+    }
+    now = bal;
     tin += r.in;
     tout += r.out;
-    r.balance = round2(bal);
   }
-  return { opening: num(account.openingBalance), rows, in: round2(tin), out: round2(tout), closing: round2(bal) };
+  return { opening: num(account.openingBalance), rows, in: round2(tin), out: round2(tout), closing: round2(now), closingAll: round2(bal) };
 }
 
 export function accountBalances(accounts, data) {

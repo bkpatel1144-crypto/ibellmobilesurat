@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, Download, Printer, X } from 'lucide-react';
-import { Modal } from './ui';
+import { Modal, Field } from './ui';
 import RowActions from './RowActions';
 import { useToast } from '../context/ToastContext';
-import { sharePdf } from '../lib/share';
+import { sharePdf, canShareFiles, download, waNumber, waLink } from '../lib/share';
 
 /** WhatsApp mark (drawn in the current text colour so it follows the theme). */
 export function WhatsAppIcon({ size = 16 }) {
@@ -28,8 +28,18 @@ export function useDocShare({ build, message, phone, title = 'Document' }) {
   const [busy, setBusy] = useState('');
   const [preview, setPreview] = useState(null); // File being previewed
   const [ready, setReady] = useState(null); // File waiting for a fresh tap to share
+  const [waStep, setWaStep] = useState(null); // { name, num, error } - computers: PDF saved, open the chat
+  const waInput = useRef();
 
   const shareFile = async (file) => {
+    // No share sheet with files (most computers): save the PDF, then open WhatsApp from a tap in this
+    // dialog - it says plainly that the PDF must be attached, and asks for the number if there is none.
+    if (!canShareFiles(file)) {
+      download(file);
+      setReady(null);
+      setWaStep({ name: file.name, num: waNumber(phone) ? String(phone) : '', error: '' });
+      return;
+    }
     try {
       const r = await sharePdf({ file, text: message, phone });
       if (r === 'needs-tap') setReady(file);
@@ -67,6 +77,17 @@ export function useDocShare({ build, message, phone, title = 'Document' }) {
     }
   };
 
+  const openWa = (withNumber = true) => {
+    const n = withNumber ? waNumber(waStep?.num) : '';
+    if (withNumber && !n) {
+      setWaStep((w) => ({ ...w, error: 'Enter a 10-digit mobile number (or choose the chat in WhatsApp).' }));
+      waInput.current?.focus();
+      return;
+    }
+    window.open(n ? waLink(n, message) : `https://wa.me/?text=${encodeURIComponent(message)}`, '_blank', 'noopener');
+    setWaStep(null);
+  };
+
   const ui = (
     <>
       {preview && (
@@ -80,6 +101,38 @@ export function useDocShare({ build, message, phone, title = 'Document' }) {
           onShare={() => shareFile(preview)}
         />
       )}
+
+      <Modal open={Boolean(waStep)} onClose={() => setWaStep(null)} title="Send on WhatsApp" subtitle={waStep?.name} size="narrow">
+        <form
+          className="stack"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            openWa(true);
+          }}
+        >
+          <p className="small" style={{ margin: 0 }}>
+            The PDF is saved in your <b>Downloads</b>. WhatsApp opens with the message typed -
+            <b> attach the PDF in the chat</b> (drag it in, or use the clip button) before you send.
+          </p>
+          <Field label="Customer's WhatsApp number" required>
+            <input
+              ref={waInput}
+              className="input"
+              inputMode="tel"
+              value={waStep?.num || ''}
+              onChange={(e) => setWaStep((w) => ({ ...w, num: e.target.value, error: '' }))}
+              placeholder="98765 43210"
+              autoFocus={!waStep?.num}
+            />
+          </Field>
+          {waStep?.error && <div className="form-error">{waStep.error}</div>}
+          <div className="modal-foot" style={{ marginTop: 0 }}>
+            <button type="button" className="btn btn-ghost" onClick={() => openWa(false)}>Choose chat in WhatsApp</button>
+            <button type="submit" className="btn btn-primary btn-whatsapp"><WhatsAppIcon /> Open WhatsApp</button>
+          </div>
+        </form>
+      </Modal>
 
       <Modal open={Boolean(ready)} onClose={() => setReady(null)} title="PDF ready" subtitle={ready?.name} size="narrow">
         <p className="muted small" style={{ marginTop: 0 }}>Tap to open WhatsApp with the PDF and message.</p>

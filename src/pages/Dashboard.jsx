@@ -20,6 +20,7 @@ import { MoneyBars, BarList } from '../components/Charts';
 import { money, num, today, addDays, startOfMonth, fmtDate, fmtDateShort, byDateDesc } from '../lib/format';
 import { partyBalances, accountBalances } from '../lib/ledger';
 import { accLines, billCountText, billItemsText, lineQty } from '../lib/accessories';
+import { periodPnl } from '../lib/pnl';
 
 export default function Dashboard() {
   const data = useData();
@@ -32,12 +33,10 @@ export default function Dashboard() {
     const sum = (arr, f) => arr.reduce((a, x) => a + num(f(x)), 0);
 
     const todaySales = sales.filter((x) => x.date === t);
-    const monthSales = sales.filter((x) => x.date >= m0);
-    const monthPurch = purchases.filter((x) => x.date >= m0);
-    const monthExp = expenses.filter((x) => x.date >= m0);
+    // this month = 1st of the month up to today (same formula as Analysis - lib/pnl.js);
     // returns count in the period they happen (like the GST credit note)
-    const monthSR = returns.filter((x) => x.kind === 'sale' && x.date >= m0);
-    const monthPR = returns.filter((x) => x.kind === 'purchase' && x.date >= m0);
+    const pl = periodPnl(data, m0, t);
+    const { S: monthSales, P: monthPurch, SR: monthSR, PR: monthPR } = pl;
     const todaySR = returns.filter((x) => x.kind === 'sale' && x.date === t);
     const stock = devices.filter((d) => d.status === 'in_stock');
     const inRepair = devices.filter((d) => d.status === 'in_repair');
@@ -95,8 +94,8 @@ export default function Dashboard() {
 
     // sales returns take their profit back; purchase returns add their gain / loss
     // accessory stock found (+) / damaged or lost (−), at cost, is part of the month's result
-    const monthAdj = sum(data.stockAdjustments.filter((x) => x.date >= m0), (x) => (num(x.qty) < 0 ? -num(x.value) : num(x.value)));
-    const monthProfit = sum(monthSales, (x) => x.profit) - sum(monthSR, (x) => x.profit) + sum(monthPR, (x) => x.profit) + monthAdj;
+    const monthAdj = pl.adjAmt;
+    const monthProfit = pl.gross;
 
     // accessories in stock
     let accPieces = 0;
@@ -109,7 +108,7 @@ export default function Dashboard() {
       accValue += st.value;
       if (st.low || st.qty <= 0) accLow += 1;
     }
-    const monthExpenses = sum(monthExp, (x) => x.amount);
+    const monthExpenses = pl.exp;
 
     return {
       todayTotal: sum(todaySales, (x) => x.total) - sum(todaySR, (x) => x.total),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Modal, Field, Segmented } from './ui';
+import { Modal, Field, Segmented, useConfirm } from './ui';
 import PartySelect from './PartySelect';
-import PaymentFields from './PaymentFields';
+import PaymentFields, { payAccountError } from './PaymentFields';
 import { savePayment, CASH_ACCOUNT } from '../lib/db';
 import { today, money, num, round2, fmtDate, amountText } from '../lib/format';
 import { useData } from '../context/DataContext';
@@ -12,8 +12,9 @@ import { useToast } from '../context/ToastContext';
  * preset: { direction, partyId, partyName, refType, refId, refNo, amount }
  */
 export default function PaymentForm({ open, onClose, payment, preset }) {
-  const { sales, purchases, privacy, settleWith } = useData();
+  const { sales, purchases, privacy, settleWith, accounts } = useData();
   const toast = useToast();
+  const [confirmDialog, confirm] = useConfirm();
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -80,13 +81,52 @@ export default function PaymentForm({ open, onClose, payment, preset }) {
 
   if (!f) return null;
 
+  // the bill this payment settles (sale / purchase), with what it still owes before this payment
+  const billFor = (x) => {
+    if (!x.refId || (x.refType !== 'sale' && x.refType !== 'purchase')) return null;
+    const b = (x.refType === 'sale' ? sales : purchases).find((y) => y.id === x.refId);
+    if (!b) return null;
+    const already = payment && payment.refId === x.refId ? num(payment.amount) : 0; // editing: this payment is inside "due"
+    return { b, due: round2(num(b.due) + already) };
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     if (num(f.amount) <= 0) return setError('Enter an amount.');
     if (!f.partyId && !f.partyName.trim()) return setError('Select a party or enter a name.');
+    if (!f.date) return setError('Enter the date.');
+    if (f.date > today()) return setError(`The date can't be in the future (${fmtDate(f.date)}).`);
+    const accErr = payAccountError(f.mode, f.accountId, accounts);
+    if (accErr) return setError(accErr);
+    setError('');
+    // a bill reference is always in the note ("Received against INV-0001"), first payment or tenth
+    const no = f.refNo || billFor(f)?.b?.invoiceNo || billFor(f)?.b?.purchaseNo || '';
+    const note = f.note?.trim() || (no && (f.refType === 'sale' ? `Received against ${no}` : f.refType === 'purchase' ? `Paid against ${no}` : '')) || '';
+    let rows = [{ ...f, note }];
+
+    // more than the bill still owes: say so, and keep the extra as an advance on the party's account
+    const bill = billFor(f);
+    const extra = bill ? round2(num(f.amount) - Math.max(0, bill.due)) : 0;
+    if (extra > 0.004) {
+      const sale = f.refType === 'sale';
+      if (payment || !f.partyId) {
+        return setError(`${money(f.amount)} is ${money(extra)} more than what is due on ${no} (${money(Math.max(0, bill.due))}). ${!f.partyId ? 'Select a party to keep the extra as an advance, or ' : ''}Change the amount.`);
+      }
+      const ok = await confirm({
+        title: `${money(extra)} more than due`,
+        message: `${no} has ${money(Math.max(0, bill.due))} due. Keep the extra ${money(extra)} as an advance ${sale ? 'from' : 'to'} ${f.partyName}? It will settle ${sale ? 'their next bills' : 'your next purchases from them'} first.`,
+        confirmText: `Keep ${money(extra)} as advance`,
+      });
+      if (!ok) return;
+      const onBill = round2(num(f.amount) - extra);
+      rows = [
+        ...(onBill > 0.004 ? [{ ...f, note, amount: onBill }] : []),
+        { ...f, amount: extra, refType: 'manual', refId: null, refNo: '', note: `Advance (extra paid with ${no})` },
+      ];
+    }
     setBusy(true);
     try {
-      await savePayment(f);
+      for (const r of rows) await savePayment(r);
       toast(payment ? 'Payment updated' : f.direction === 'in' ? 'Payment received' : 'Payment recorded');
       onClose(true);
     } catch (err) {
@@ -100,7 +140,7 @@ export default function PaymentForm({ open, onClose, payment, preset }) {
 
   return (
     <Modal open={open} onClose={() => onClose(false)} title={payment ? 'Edit payment' : f.direction === 'in' ? 'Payment received' : 'Payment paid'}>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         {!locked && (
           <Segmented
             label="Direction"
@@ -163,9 +203,15 @@ export default function PaymentForm({ open, onClose, payment, preset }) {
             />
           </Field>
           <Field label="Date" required>
-            <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+            <input className="input" type="date" max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
           </Field>
-          <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} />
+          <PaymentFields
+            mode={f.mode}
+            accountId={f.accountId}
+            onChange={setPay}
+            out={f.direction === 'out' ? num(f.amount) : 0}
+            prev={payment && payment.direction === 'out' && (payment.accountId || CASH_ACCOUNT) === (f.accountId || CASH_ACCOUNT) ? num(payment.amount) : 0}
+          />
         </div>
         {preview && (
           <div className="sub-box small pay-preview" role="status" aria-label="Where this payment goes">
@@ -188,13 +234,19 @@ export default function PaymentForm({ open, onClose, payment, preset }) {
         <Field label="Note">
           <input className="input" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
         </Field>
-        {privacy.unlocked && (
+        {privacy.enabled && privacy.unlocked && (
           <label className="check small">
             <input type="checkbox" checked={Boolean(f.hidden)} onChange={(e) => setF({ ...f, hidden: e.target.checked })} />
             Private entry (hidden when locked)
           </label>
         )}
-        {error && <div className="form-error">{error}</div>}
+        {(() => {
+          const b = billFor(f);
+          const extra = b ? round2(num(f.amount) - Math.max(0, b.due)) : 0;
+          return extra > 0.004 ? <div className="small warn-text" role="status">{money(extra)} more than the {money(Math.max(0, b.due))} due on this bill.</div> : null;
+        })()}
+        {error && <div className="form-error" role="alert">{error}</div>}
+        {confirmDialog}
         <div className="modal-foot" style={{ marginTop: 0 }}>
           <button type="button" className="btn btn-ghost" onClick={() => onClose(false)}>Cancel</button>
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>

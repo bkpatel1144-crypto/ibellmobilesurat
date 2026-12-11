@@ -79,6 +79,8 @@ export default function SaleView() {
     }
   };
 
+  const privateOn = privacy.enabled && privacy.unlocked; // private bills are off in MobileShopBill
+  const keepHidden = privacy.enabled && Boolean(s.hidden);
   const togglePrivate = async () => {
     await setSaleHidden(s, !s.hidden, data.raw);
     toast(s.hidden ? 'Bill is now visible to everyone' : 'Bill is now private');
@@ -111,7 +113,7 @@ export default function SaleView() {
               items={[
                 { label: 'Download PDF', icon: Download, onClick: () => pdf('download') },
                 { label: 'Sales return', icon: Undo2, to: `/returns/new?kind=sale&bill=${s.id}`, hidden: !canReturn.size && !accBack },
-                { label: s.hidden ? 'Make visible' : 'Make private', icon: s.hidden ? Eye : EyeOff, onClick: togglePrivate, hidden: !privacy.unlocked },
+                { label: s.hidden ? 'Make visible' : 'Make private', icon: s.hidden ? Eye : EyeOff, onClick: togglePrivate, hidden: !privateOn },
                 { label: 'Delete bill', icon: Trash2, onClick: remove, danger: true, hidden: !canDelete },
               ]}
             />
@@ -120,7 +122,7 @@ export default function SaleView() {
                 className="btn btn-primary"
                 onClick={() => {
                   const n = notes[notes.length - 1];
-                  setPayPreset({ direction: 'out', partyId: s.partyId, partyName: s.customerName, refType: 'saleReturn', refId: n.id, refNo: n.returnNo, billId: s.id, amount: -due, note: `Refund for ${n.returnNo}`, hidden: s.hidden });
+                  setPayPreset({ direction: 'out', partyId: s.partyId, partyName: s.customerName, refType: 'saleReturn', refId: n.id, refNo: n.returnNo, billId: s.id, amount: -due, note: `Refund for ${n.returnNo}`, hidden: keepHidden });
                 }}
               >
                 <Wallet size={16} /> Refund
@@ -130,7 +132,7 @@ export default function SaleView() {
               <button
                 className="btn btn-primary"
                 onClick={() =>
-                  setPayPreset({ direction: 'in', partyId: s.partyId, partyName: s.customerName, refType: 'sale', refId: s.id, refNo: s.invoiceNo, amount: due, hidden: s.hidden })
+                  setPayPreset({ direction: 'in', partyId: s.partyId, partyName: s.customerName, refType: 'sale', refId: s.id, refNo: s.invoiceNo, amount: due, note: `Received against ${s.invoiceNo}`, hidden: keepHidden })
                 }
               >
                 <Wallet size={16} /> Receive
@@ -152,7 +154,7 @@ export default function SaleView() {
             </div>
             <div style={{ textAlign: 'right' }}>
               <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
-                {s.hidden && <span className="chip solid">Private</span>}
+                {keepHidden && <span className="chip solid">Private</span>}
                 {notes.length > 0 && <span className="chip plain">{s.returnedCount >= billUnits(s) ? 'Returned' : `${s.returnedCount} returned`}</span>}
                 {due > 0 ? <span className="chip caution">Due {money(due)}</span> : due < -0.004 ? <span className="chip caution">Refund owed {money(-due)}</span> : <span className="chip success">{settledByReturn(s) ? 'Settled' : 'Paid'}</span>}
               </div>
@@ -219,7 +221,10 @@ export default function SaleView() {
               {num(s.discount) > 0 && <div><span className="muted">Discount</span><span className="num">− {money(s.discount)}</span></div>}
               {num(s.tax) > 0 && (
                 <>
-                  <div><span className="muted">Taxable value</span><span className="num">{money(s.taxable ?? num(s.total) - num(s.tax))}</span></div>
+                  {s.marginScheme && (
+                    <div><span className="muted">GST on margin (used phones · margin scheme)</span><span className="num">{money(s.marginTax)}</span></div>
+                  )}
+                  <div><span className="muted">{s.marginScheme ? 'Value without GST' : 'Taxable value'}</span><span className="num">{money(s.taxable ?? num(s.total) - num(s.tax))}</span></div>
                   {num(s.igst) > 0 ? (
                     <div><span className="muted">IGST {s.taxPercent}%</span><span className="num">{money(s.igst)}</span></div>
                   ) : (
@@ -283,7 +288,7 @@ export default function SaleView() {
         <section className="card card-lg">
           <div className="card-head">
             <h2>Payments received</h2>
-            {privacy.unlocked && (
+            {privateOn && (
               <button className="btn btn-sm" onClick={togglePrivate}>
                 {s.hidden ? <><Eye size={15} /> Make visible</> : <><EyeOff size={15} /> Make private</>}
               </button>

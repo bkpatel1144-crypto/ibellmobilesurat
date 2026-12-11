@@ -266,6 +266,12 @@ export default function PurchaseView() {
               {num(p.otherCharges) > 0 && <div><span className="muted">Other charges</span><span className="num">{money(p.otherCharges)}</span></div>}
               {num(p.discount) > 0 && <div><span className="muted">Discount</span><span className="num">− {money(p.discount)}</span></div>}
               <div className="grand"><span>Total</span><span className="num">{money(p.total)}</span></div>
+              {p.gstBill && num(p.inputTax) > 0 && (
+                <div>
+                  <span className="muted">Includes input GST {num(p.inputTaxPercent)}%{p.supplierGstin ? ` · ${p.supplierGstin}` : ''}</span>
+                  <span className="num">{money(p.inputTax)}</span>
+                </div>
+              )}
               <div><span className="muted">Paid</span><span className="num">{money(p.paid)}</span></div>
               {num(p.advance) > 0 && <div><span className="muted">Advance adjusted</span><span className="num">{money(p.advance)}</span></div>}
               {num(p.returned) > 0 && (

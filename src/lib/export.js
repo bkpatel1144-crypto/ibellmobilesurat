@@ -6,8 +6,15 @@ const SHOP_DEFAULT = 'My Mobile Shop';
 
 const blank = (v) => v === '' || v === null || v === undefined;
 
+// Every PDF uses Arimo (embedded, has ₹, same widths as Helvetica) instead of the built-in Helvetica (no ₹)
+const PDF_FONT = 'Arimo';
+
 async function loadPdf() {
-  const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const [{ jsPDF: Base }, { autoTable }, { addPdfFont }] = await Promise.all([import('jspdf'), import('jspdf-autotable'), import('./pdfFont')]);
+  // new jsPDF(...) comes back with the font already registered and selected
+  function jsPDF(...args) {
+    return addPdfFont(new Base(...args));
+  }
   return { jsPDF, autoTable };
 }
 
@@ -28,10 +35,10 @@ function drawHeader(doc, settings, title, rightLines = []) {
     }
   }
   doc.setTextColor(0);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT, 'bold');
   doc.setFontSize(17);
   doc.text(settings?.shopName || SHOP_DEFAULT, x, top + 6);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT, 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(70);
   const info = [
@@ -47,10 +54,10 @@ function drawHeader(doc, settings, title, rightLines = []) {
   }
 
   doc.setTextColor(0);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT, 'bold');
   doc.setFontSize(14);
   doc.text(title.toUpperCase(), W - M, top + 6, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT, 'normal');
   doc.setFontSize(9);
   let ry = top + 12;
   for (const l of rightLines) {
@@ -80,12 +87,44 @@ function drawFooter(doc, settings) {
 
 const tableTheme = {
   theme: 'grid',
-  styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 2.2, textColor: 20, lineColor: 200, lineWidth: 0.2 },
+  styles: { font: PDF_FONT, fontSize: 8.5, cellPadding: 2.2, textColor: 20, lineColor: 200, lineWidth: 0.2 },
   headStyles: { fillColor: [10, 10, 10], textColor: 255, fontStyle: 'bold', lineColor: [10, 10, 10] },
   footStyles: { fillColor: [235, 235, 235], textColor: 0, fontStyle: 'bold' },
   alternateRowStyles: { fillColor: [248, 248, 248] },
   margin: { left: 14, right: 14 },
 };
+
+/**
+ * Print without a pop-up (#36). The PDF is made after an await, so a new tab opened then is often
+ * blocked (mobile Safari above all). Computers print from a hidden frame on this page; phones open
+ * the PDF in a tab, and if that is blocked the PDF is downloaded so it can still be printed.
+ */
+function printDoc(doc, name) {
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  if (!mobile) {
+    const url = doc.output('bloburl');
+    const frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    frame.onload = () => {
+      setTimeout(() => {
+        try {
+          frame.contentWindow.focus();
+          frame.contentWindow.print();
+        } catch {
+          if (!window.open(url, '_blank')) doc.save(`${name}.pdf`);
+        }
+      }, 250);
+      setTimeout(() => frame.remove(), 120000);
+    };
+    frame.src = url;
+    document.body.appendChild(frame);
+    return;
+  }
+  doc.autoPrint();
+  const win = window.open(doc.output('bloburl'), '_blank');
+  if (!win) doc.save(`${name}.pdf`);
+}
 
 /**
  * How a finished PDF leaves: 'save' downloads it, 'print' opens the print dialog,
@@ -94,8 +133,7 @@ const tableTheme = {
 function finish(doc, name, output = 'save') {
   if (output === 'blob') return new File([doc.output('blob')], `${name}.pdf`, { type: 'application/pdf' });
   if (output === 'print') {
-    doc.autoPrint();
-    window.open(doc.output('bloburl'), '_blank');
+    printDoc(doc, name);
     return null;
   }
   doc.save(`${name}.pdf`);
@@ -114,9 +152,9 @@ export async function exportTablePdf({ settings, title, rightLines = [], meta = 
   if (meta.length) {
     doc.setFontSize(9);
     for (const [k, v] of meta) {
-      doc.setFont('helvetica', 'bold');
+      doc.setFont(PDF_FONT, 'bold');
       doc.text(`${k}:`, 14, y);
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(PDF_FONT, 'normal');
       doc.text(String(v ?? ''), 50, y);
       y += 5;
     }
@@ -143,9 +181,9 @@ export async function exportTablePdf({ settings, title, rightLines = [], meta = 
     }
     doc.setFontSize(10);
     for (const [k, v] of summary) {
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(PDF_FONT, 'normal');
       doc.text(k, W - 80, sy);
-      doc.setFont('helvetica', 'bold');
+      doc.setFont(PDF_FONT, 'bold');
       doc.text(String(v), W - 14, sy, { align: 'right' });
       sy += 6;
     }
@@ -234,7 +272,11 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
   const M = 14;
-  const title = num(sale.taxPercent) > 0 ? 'Tax Invoice' : 'Invoice';
+  // margin scheme (used phones, Rule 32(5)): their GST is inside the price and never shown on the bill
+  const marginTax = num(sale.marginTax);
+  const normalTax = round2(num(sale.tax) - marginTax);
+  const isMargin = (l) => Boolean(l.margin);
+  const title = num(sale.taxPercent) > 0 && (normalTax > 0 || !sale.marginScheme) ? 'Tax Invoice' : 'Invoice';
   let y = drawHeader(doc, settings, title, [`No: ${sale.invoiceNo}`, `Date: ${fmtDate(sale.date)}`]);
 
   // bill to
@@ -243,17 +285,18 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
   doc.text('BILL TO', M, y);
   doc.setTextColor(0);
   doc.setFontSize(11);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT, 'bold');
   doc.text(sale.customerName || 'Walk-in Customer', M, y + 5.5);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT, 'normal');
   doc.setFontSize(9);
   let by = y + 10.5;
-  const taxInvoice = num(sale.tax) > 0;
+  const taxInvoice = sale.marginScheme ? normalTax > 0 : num(sale.tax) > 0;
+  const gstBill = num(sale.tax) > 0;
   const custLines = [
     sale.customerPhone && `Ph: ${sale.customerPhone}`,
     sale.customerAddress,
-    taxInvoice && sale.customerGstin && `GSTIN: ${sale.customerGstin}`,
-    taxInvoice && sale.placeOfSupply && `Place of supply: ${sale.placeOfSupply}-${stateName(sale.placeOfSupply)}`,
+    gstBill && sale.customerGstin && `GSTIN: ${sale.customerGstin}`,
+    gstBill && sale.placeOfSupply && `Place of supply: ${sale.placeOfSupply}-${stateName(sale.placeOfSupply)}`,
   ];
   for (const l of custLines.filter(Boolean)) {
     const w = doc.splitTextToSize(l, W / 2);
@@ -289,6 +332,7 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
             ...sale.items.map((it, i) => {
               const taxable = it.taxable ?? it.price;
               const gst = it.gst ?? 0;
+              if (isMargin(it)) return [i + 1, device(it), it.hsn || settings?.hsnDefault || '8517', imeis(it), it.warranty || '-', 'Margin scheme', '-', plain(num(taxable) + num(gst))];
               return [i + 1, device(it), it.hsn || settings?.hsnDefault || '8517', imeis(it), it.warranty || '-', plain(taxable), plain(gst), plain(taxable + gst)];
             }),
             ...acc.map((l, i) => {
@@ -316,7 +360,19 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
     ty = 20;
   }
   const lines = [];
-  if (taxInvoice) {
+  if (taxInvoice && sale.marginScheme) {
+    // normal-GST items (new phones, accessories) show their tax; margin-scheme phones only their price
+    const normal = [...sale.items, ...acc].filter((l) => !isMargin(l));
+    const marginValue = round2([...sale.items, ...acc].filter(isMargin).reduce((t, l) => t + num(l.taxable) + num(l.gst), 0));
+    if (num(sale.discount)) lines.push(['Discount given', `- ${moneyPdf(sale.discount)}`]);
+    lines.push(['Used phones (margin scheme)', moneyPdf(marginValue)]);
+    lines.push(['Taxable value (other items)', moneyPdf(round2(normal.reduce((t, l) => t + num(l.taxable), 0)))]);
+    if (num(sale.igst)) lines.push([`IGST @ ${sale.taxPercent}%`, moneyPdf(normalTax)]);
+    else {
+      lines.push([`CGST @ ${num(sale.taxPercent) / 2}%`, moneyPdf(round2(normalTax / 2))]);
+      lines.push([`SGST @ ${num(sale.taxPercent) / 2}%`, moneyPdf(round2(normalTax - round2(normalTax / 2)))]);
+    }
+  } else if (taxInvoice) {
     if (num(sale.discount)) lines.push(['Discount given', `- ${moneyPdf(sale.discount)}`]);
     lines.push(['Taxable value', moneyPdf(sale.taxable ?? num(sale.total) - num(sale.tax))]);
     if (num(sale.igst)) lines.push([`IGST @ ${sale.taxPercent}%`, moneyPdf(sale.igst)]);
@@ -336,11 +392,11 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
   }
   doc.setLineWidth(0.4);
   doc.line(W - 80, ty - 2, W - M, ty - 2);
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(PDF_FONT, 'bold');
   doc.setFontSize(12);
   doc.text('Total', W - 80, ty + 4);
   doc.text(moneyPdf(sale.total), W - M, ty + 4, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(PDF_FONT, 'normal');
   doc.setFontSize(9.5);
   ty += 10;
   doc.text('Received', W - 80, ty);
@@ -371,10 +427,10 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
   const due = sale.due ?? num(sale.total) - num(sale.received);
   if (due > 0.004) {
     ty += 5.5;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.text('Balance Due', W - 80, ty);
     doc.text(moneyPdf(due), W - M, ty, { align: 'right' });
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT, 'normal');
   }
 
   // amount in words + terms (left column)
@@ -387,6 +443,18 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
   const words = doc.splitTextToSize(amountInWords(sale.total), W - 110);
   doc.text(words, M, ly + 5);
   ly += 7 + words.length * 4.3;
+
+  if (sale.marginScheme) {
+    doc.setFontSize(8);
+    doc.setTextColor(40);
+    const ml = doc.splitTextToSize(
+      'Second-hand goods sold under the margin scheme (Rule 32(5), CGST Rules). GST is paid on the margin and is not charged separately; input tax credit is not available on these items.',
+      W - 110,
+    );
+    doc.text(ml, M, ly + 1);
+    doc.setTextColor(0);
+    ly += 3 + ml.length * 3.8;
+  }
 
   const terms = (settings?.invoiceTerms || '').trim();
   if (terms) {
@@ -411,7 +479,7 @@ export async function invoicePdf(sale, settings, { action = 'download' } = {}) {
 
   if (settings?.invoiceFooter) {
     doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.text(settings.invoiceFooter, W / 2, sy + 16, { align: 'center' });
   }
 
@@ -424,7 +492,7 @@ export async function returnNotePdf(note, settings, { refunded = 0, output = 'sa
   const sale = note.kind === 'sale';
   const gst = sale && num(note.tax) > 0;
   const rate = num(note.taxPercent);
-  const rs = (v) => `Rs. ${plain(v)}`;
+  const rs = (v) => `₹${plain(v)}`;
   const adjusted = num(note.total) - num(refunded);
   return exportTablePdf({
     output,
@@ -528,16 +596,16 @@ export function purchaseVoucherPdf(p, settings, { output = 'save' } = {}) {
       })),
     ],
     summary: [
-      ['Subtotal', `Rs. ${plain(p.subtotal)}`],
-      ...(num(p.otherCharges) ? [['Other charges', `Rs. ${plain(p.otherCharges)}`]] : []),
-      ...(num(p.discount) ? [['Discount', `- Rs. ${plain(p.discount)}`]] : []),
-      ['Total', `Rs. ${plain(p.total)}`],
-      ['Paid', `Rs. ${plain(p.paid)}`],
-      ...(num(p.advance) > 0 ? [['Advance adjusted', `Rs. ${plain(p.advance)}`]] : []),
-      ...(num(p.returned) > 0 ? [['Returned (debit notes)', `- Rs. ${plain(p.returned)}`], ['Refund received', `Rs. ${plain(p.refunded)}`]] : []),
-      ...(num(p.creditUsed) > 0 ? [['Credit used on other purchases', `Rs. ${plain(p.creditUsed)}`]] : []),
-      ...(num(p.credit) > 0 ? [['Return credit adjusted', `Rs. ${plain(p.credit)}`]] : []),
-      [due < -0.004 ? 'Supplier owes' : 'Balance', `Rs. ${plain(Math.abs(due))}`],
+      ['Subtotal', `₹${plain(p.subtotal)}`],
+      ...(num(p.otherCharges) ? [['Other charges', `₹${plain(p.otherCharges)}`]] : []),
+      ...(num(p.discount) ? [['Discount', `- ₹${plain(p.discount)}`]] : []),
+      ['Total', `₹${plain(p.total)}`],
+      ['Paid', `₹${plain(p.paid)}`],
+      ...(num(p.advance) > 0 ? [['Advance adjusted', `₹${plain(p.advance)}`]] : []),
+      ...(num(p.returned) > 0 ? [['Returned (debit notes)', `- ₹${plain(p.returned)}`], ['Refund received', `₹${plain(p.refunded)}`]] : []),
+      ...(num(p.creditUsed) > 0 ? [['Credit used on other purchases', `₹${plain(p.creditUsed)}`]] : []),
+      ...(num(p.credit) > 0 ? [['Return credit adjusted', `₹${plain(p.credit)}`]] : []),
+      [due < -0.004 ? 'Supplier owes' : 'Balance', `₹${plain(Math.abs(due))}`],
     ],
     filename: p.purchaseNo,
   });
@@ -897,19 +965,19 @@ export async function registerPdf(kind, reg, { settings, period = '', filter = '
         ['Bills', String(t.bills)],
         ['Phones', String(t.phones)],
         ['Accessories', String(t.accPcs)],
-        ['Bill total', `Rs. ${plain(t.total)}`],
-        ['Received', `Rs. ${plain(t.paid)}`],
-        ['Due', `Rs. ${plain(t.due)}`],
-        ...(showProfit ? [['Gross profit', `Rs. ${plain(t.profit)}`]] : [['Total GST', `Rs. ${plain(t.tax)}`]]),
+        ['Bill total', `₹${plain(t.total)}`],
+        ['Received', `₹${plain(t.paid)}`],
+        ['Due', `₹${plain(t.due)}`],
+        ...(showProfit ? [['Gross profit', `₹${plain(t.profit)}`]] : [['Total GST', `₹${plain(t.tax)}`]]),
       ]
     : [
         ['Purchases', String(t.bills)],
         ['Phones', String(t.phones)],
         ['Accessories', String(t.accPcs)],
-        ['Total', `Rs. ${plain(t.total)}`],
-        ['Returned', `Rs. ${plain(t.returned)}`],
-        ['Paid', `Rs. ${plain(t.paid)}`],
-        ['Due', `Rs. ${plain(t.due)}`],
+        ['Total', `₹${plain(t.total)}`],
+        ['Returned', `₹${plain(t.returned)}`],
+        ['Paid', `₹${plain(t.paid)}`],
+        ['Due', `₹${plain(t.due)}`],
       ];
   const gap = 3;
   const bw = (W - 2 * M - gap * (boxes.length - 1)) / boxes.length;
@@ -921,10 +989,10 @@ export async function registerPdf(kind, reg, { settings, period = '', filter = '
     doc.roundedRect(x, y, bw, 15, 2, 2, 'FD');
     doc.setFontSize(7.5);
     doc.setTextColor(...(dark ? [209, 213, 219] : [107, 114, 128]));
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(PDF_FONT, 'normal');
     doc.text(label.toUpperCase(), x + 3, y + 5);
     doc.setFontSize(11);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setTextColor(...(dark ? [255, 255, 255] : [17, 24, 39]));
     doc.text(value, x + 3, y + 11.5);
   });
@@ -1008,14 +1076,14 @@ export async function registerPdf(kind, reg, { settings, period = '', filter = '
   groups.forEach((group, gi) => {
     const x0 = W - M - colW - (groups.length - 1 - gi) * (colW + 8);
     doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.text(gi === 0 && groups.length > 1 ? 'Amounts & GST' : 'Totals', x0, sy);
     doc.setFontSize(9);
     let ty = sy + 5;
     for (const [k, v, , strong] of group) {
-      doc.setFont('helvetica', strong ? 'bold' : 'normal');
+      doc.setFont(PDF_FONT, strong ? 'bold' : 'normal');
       doc.text(k, x0, ty);
-      doc.text(`Rs. ${plain(v)}`, x0 + colW, ty, { align: 'right' });
+      doc.text(`₹${plain(v)}`, x0 + colW, ty, { align: 'right' });
       if (strong) {
         doc.setDrawColor(200);
         doc.line(x0, ty + 1.5, x0 + colW, ty + 1.5);
@@ -1025,7 +1093,7 @@ export async function registerPdf(kind, reg, { settings, period = '', filter = '
   });
   sy += 5;
   if (sale && reg.modes.length) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(PDF_FONT, 'bold');
     doc.setFontSize(10);
     doc.text('By payment mode', M, sy - 5);
     autoTable(doc, {

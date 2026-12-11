@@ -22,8 +22,8 @@ export const money = (v) => {
   return n < 0 ? `−₹${inr.format(-n)}` : `₹${inr.format(n)}`;
 };
 
-/** "Rs." for PDFs - the built-in PDF fonts have no ₹ glyph */
-export const moneyPdf = (v) => `Rs. ${inr2.format(round2(v))}`;
+/** Money for PDFs: ₹ and two decimals (the PDFs embed a font that has ₹) */
+export const moneyPdf = (v) => `₹${inr2.format(round2(v))}`; // PDFs embed a font with ₹ (lib/pdfFont.js)
 
 export const plain = (v) => inr2.format(round2(v));
 

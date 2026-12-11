@@ -4,14 +4,14 @@ import { Search, Trash2, Save, Printer, Paperclip, ScanLine, Headphones, X, List
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/Layout';
-import { Field, Empty } from '../components/ui';
+import { Field, Empty, useConfirm } from '../components/ui';
 import PartySelect from '../components/PartySelect';
-import PaymentFields from '../components/PaymentFields';
+import PaymentFields, { payAccountError } from '../components/PaymentFields';
 import { IdProofEditor } from '../components/IdProof';
 import { createSale, CASH_ACCOUNT } from '../lib/db';
-import { money, num, round2, today, cleanImei, deviceName, amountText } from '../lib/format';
-import { gstApplies, billTotals, splitGst, validGstin, stateOf, stateName } from '../lib/gst';
-import { cleanSerial, lineCost, billCountText } from '../lib/accessories';
+import { money, num, round2, today, cleanImei, deviceName, amountText, fmtDate } from '../lib/format';
+import { gstApplies, saleTotals, marginLine, splitGst, validGstin, stateOf, stateName, gstinProblem } from '../lib/gst';
+import { cleanSerial, lineCost, billCountText, accessoryStock } from '../lib/accessories';
 import { beep } from '../lib/beep';
 import ScanMany from '../components/ScanMany';
 
@@ -53,12 +53,13 @@ export default function SaleNew() {
       mode: 'Cash',
       accountId: CASH_ACCOUNT,
       notes: '',
-      hidden: null, // null = follow the payment mode
+      hidden: false, // private bills are off unless the shop explicitly turns one on (PRIVATE_SALES)
     };
   };
   const [f, setF] = useState(initial);
   const [busy, setBusy] = useState('');
-  const [errors, setErrors] = useState([]);
+  const [tried, setTried] = useState(false); // after the first Save the messages follow the form live
+  const [confirmDialog, confirm] = useConfirm();
   const [q, setQ] = useState('');
   const [pickOpen, setPickOpen] = useState(false);
   const [openId, setOpenId] = useState({});
@@ -244,14 +245,26 @@ export default function SaleNew() {
     setF((p) => ({ ...p, items: p.items.map((it) => (onlyEmpty && num(it.price) > 0 ? it : { ...it, price: String(num(bulkPrice)) })) }));
   };
 
-  // GST: automatic from Settings → Billing (e.g. only on bank payments), can be changed per bill
-  const autoRate = gstApplies(settings, f.mode) ? num(settings.gstRate) : 0;
+  // GST: automatic from Settings → Billing (every bill when GST is on), can be changed per bill
+  const autoRate = gstApplies(settings) ? num(settings.gstRate) : 0;
   const rate = f.taxPercent === null ? autoRate : num(f.taxPercent);
   const inclusive = settings.gstInclusive !== false;
   const accQty = (l) => (accById.get(l.accessoryId)?.track === 'serial' ? l.serials.length : Math.max(0, Math.round(num(l.qty))));
   const accAmount = (l) => round2(accQty(l) * num(l.rate));
-  const subtotal = round2(f.items.reduce((s, it) => s + num(it.price), 0) + f.accessories.reduce((s, l) => s + accAmount(l), 0));
-  const { taxable, tax, total } = billTotals({ subtotal, discount: f.discount, rate, inclusive });
+  // same sum as createSale: used phones go under the margin scheme when Settings says so (#27)
+  const g = saleTotals({
+    lines: [
+      ...f.items.map((it) => {
+        const d = devMap.get(it.deviceId);
+        return { amount: num(it.price), cost: num(d?.purchasePrice), margin: marginLine(settings, d?.condition, d?.itc) };
+      }),
+      ...f.accessories.map((l) => ({ amount: accAmount(l), cost: 0, margin: false })),
+    ],
+    discount: f.discount,
+    rate,
+    inclusive: rate > 0 && inclusive,
+  });
+  const { subtotal, taxable, tax, total } = g;
   const split = splitGst(tax, settings.gstin, f.customerGstin);
   // advance (booking amount) this customer paid earlier on account is adjusted against the bill
   const advanceFree = f.partyId ? advances?.get(f.partyId)?.in || 0 : 0;
@@ -263,14 +276,27 @@ export default function SaleNew() {
       return s + num(d?.purchasePrice) + num(d?.repairCost);
     }, 0) + f.accessories.reduce((s, l) => s + lineCost({ qty: accQty(l), serials: l.serials }, accStock.get(l.accessoryId)), 0);
 
-  // Cash sales are private by default; the owner (unlocked) can override per sale
-  const hidden = privacy.unlocked && f.hidden !== null ? f.hidden : f.mode === 'Cash';
+  // a bill is private only when the shop has private bills on AND the box is ticked (never by default)
+  const hidden = Boolean(privacy.enabled && privacy.unlocked && f.hidden === true);
+
+  // accessory stock as it stood on the bill date (a bill dated before the stock came in is refused)
+  const backdated = f.date && f.date < today();
+  const stockOnDate = useMemo(() => {
+    if (!backdated) return null;
+    const upto = (x) => (x.date || '') <= f.date;
+    const r = data.raw;
+    return accessoryStock({ accessories: r.accessories, purchases: r.purchases.filter(upto), sales: r.sales.filter(upto), returns: r.returns.filter(upto), stockAdjustments: r.stockAdjustments.filter(upto) });
+  }, [backdated, f.date, data.raw]);
 
   const validate = () => {
     const errs = [];
     if (!f.items.length && !f.accessories.length) errs.push('Add at least one phone or accessory.');
+    if (!f.date) errs.push('Enter the bill date.');
+    else if (f.date > today()) errs.push(`The bill date can't be in the future (${fmtDate(f.date)}).`);
     f.items.forEach((it, i) => {
       if (num(it.price) <= 0) errs.push(`Device ${i + 1}: enter the selling price.`);
+      const d = devMap.get(it.deviceId);
+      if (d?.purchaseDate && f.date && f.date < d.purchaseDate) errs.push(`${deviceName(d)} was bought on ${fmtDate(d.purchaseDate)} - the bill date can't be before that.`);
     });
     f.accessories.forEach((l) => {
       const a = accById.get(l.accessoryId);
@@ -278,17 +304,74 @@ export default function SaleNew() {
       if (!a) return errs.push('An accessory on this bill no longer exists - remove that line.');
       if (accQty(l) <= 0) errs.push(`${a.name}: ${a.track === 'serial' ? 'pick or scan the serial number' : 'enter the quantity'}.`);
       else if (a.track !== 'serial' && accQty(l) > (st?.qty || 0)) errs.push(`${a.name}: only ${Math.max(0, st?.qty || 0)} in stock.`);
+      else if (stockOnDate && accQty(l) > 0) {
+        const then = stockOnDate.get(l.accessoryId);
+        const missing = a.track === 'serial' ? l.serials.filter((x) => !(then?.serials.get(cleanSerial(x))?.count > 0)) : [];
+        if (missing.length) errs.push(`${a.name}: serial ${missing.join(', ')} was not in stock yet on ${fmtDate(f.date)}.`);
+        else if (a.track !== 'serial' && accQty(l) > Math.max(0, then?.qty || 0)) errs.push(`${a.name}: only ${Math.max(0, then?.qty || 0)} were in stock on ${fmtDate(f.date)} - check the bill date.`);
+      }
       if (num(l.rate) <= 0) errs.push(`${a.name}: enter the selling price.`);
     });
+    if (num(f.discount) < 0) errs.push("Discount can't be negative.");
+    else if (num(f.discount) > subtotal + 0.004) errs.push('Discount is more than the items total.');
+    if (num(f.received) < 0) errs.push("Amount received can't be negative.");
     if (balance > 0.004 && !f.partyId) errs.push('Amount received is less than total. Select a party to sell on credit.');
     if (num(f.received) > total + 0.004) errs.push('Amount received is more than the bill total.');
+    if (settings.gstEnabled && rate > 0 && f.customerGstin) {
+      const why = gstinProblem(f.customerGstin);
+      if (why) errs.push(`Customer GSTIN: ${why}`);
+      // a B2B tax invoice must show the buyer's address (#40)
+      else if (!String(f.customerAddress || '').trim()) errs.push("Enter the buyer's address - it must print on a tax invoice to a GST-registered buyer.");
+    }
+    if (num(f.received) > 0) {
+      const acc = payAccountError(f.mode, f.accountId, data.accounts);
+      if (acc) errs.push(acc);
+    }
     return errs;
   };
 
+  /** Heads-ups that need a yes before saving: selling at a loss, and a bill dated before the last one. */
+  const checksBeforeSave = async () => {
+    const loss = [];
+    for (const it of f.items) {
+      const d = devMap.get(it.deviceId);
+      const c = num(d?.purchasePrice) + num(d?.repairCost);
+      if (num(it.price) < c - 0.004) loss.push({ name: deviceName(d), cost: c, price: num(it.price) });
+    }
+    for (const l of f.accessories) {
+      const c = lineCost({ qty: accQty(l), serials: l.serials }, accStock.get(l.accessoryId));
+      if (accAmount(l) < c - 0.004) loss.push({ name: accById.get(l.accessoryId)?.name || 'Accessory', cost: c, price: accAmount(l) });
+    }
+    if (loss.length) {
+      const lossTotal = round2(loss.reduce((t, x) => t + x.cost - x.price, 0));
+      const ok = await confirm({
+        title: canProfit ? `Selling at a loss of ${money(lossTotal)}?` : 'Selling below cost?',
+        message: canProfit
+          ? loss.map((x) => `${x.name}: cost ${money(x.cost)}, selling ${money(x.price)}`).join(' · ')
+          : `${loss.map((x) => x.name).join(', ')} ${loss.length === 1 ? 'is' : 'are'} priced below cost. Check the price before saving.`,
+        confirmText: 'Save anyway',
+        danger: true,
+      });
+      if (!ok) return false;
+    }
+    // GST invoices should be numbered in date order: warn when this bill is dated before the latest one
+    const prefix = settings.invoicePrefix || 'INV-';
+    const last = data.raw.sales.filter((x) => (x.invoiceNo || '').startsWith(prefix)).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0];
+    if (last && f.date < (last.date || '')) {
+      const ok = await confirm({
+        title: 'Bill dated before your last bill?',
+        message: `This bill (${fmtDate(f.date)}) gets the next number, but ${last.invoiceNo} is dated ${fmtDate(last.date)}. Bill numbers should follow the dates (GST). Use today's date unless you are entering a missed bill.`,
+        confirmText: 'Save with this date',
+      });
+      if (!ok) return false;
+    }
+    return true;
+  };
+
   const save = async (print) => {
-    const errs = validate();
-    setErrors(errs);
-    if (errs.length) return;
+    setTried(true);
+    if (validate().length) return;
+    if (!(await checksBeforeSave())) return;
     setBusy(print ? 'print' : 'save');
     try {
       const { id, invoiceNo, sale } = await createSale(
@@ -314,9 +397,12 @@ export default function SaleNew() {
     }
   };
 
+  const errors = tried ? validate() : [];
+
   return (
     <form
       className="page"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         save(false);
@@ -361,7 +447,7 @@ export default function SaleNew() {
               />
             </Field>
             <Field label="Date" required>
-              <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+              <input className="input" type="date" max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
             </Field>
             <Field label="Customer name">
               <input className="input" placeholder="Walk-in Customer" value={f.customerName} onChange={(e) => setF({ ...f, customerName: e.target.value })} />
@@ -379,7 +465,7 @@ export default function SaleNew() {
                   f.customerGstin
                     ? validGstin(f.customerGstin)
                       ? `${stateName(stateOf(f.customerGstin))} · ${split.inter ? 'IGST (other state)' : 'CGST + SGST'}`
-                      : 'Check the GSTIN - 15 characters'
+                      : gstinProblem(f.customerGstin)
                     : 'Optional'
                 }
               >
@@ -501,7 +587,7 @@ export default function SaleNew() {
                                     onKeyDown={priceKey(i)}
                                     data-price-index={i}
                                     autoFocus={it.key === focusKey}
-                                    aria-invalid={errors.length > 0 && !(num(it.price) > 0)}
+                                    aria-invalid={tried && !(num(it.price) > 0)}
                                   />
                                 </label>
                                 {canProfit && num(it.price) > 0 && <div className="cell-sub">margin {money(num(it.price) - c)}</div>}
@@ -655,7 +741,7 @@ export default function SaleNew() {
                 <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} />
                 <Field label="Amount received (₹)">
                   <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-                    <input className="input num" type="number" min="0" step="0.01" value={f.received} onChange={(e) => setF({ ...f, received: e.target.value })} />
+                    <input className="input num" inputMode="decimal" value={f.received} onChange={(e) => setF({ ...f, received: amountText(e.target.value) })} />
                     <button type="button" className="btn btn-sm" onClick={() => setF({ ...f, received: String(round2(Math.max(0, total - advanceFree))) })}>Full</button>
                   </div>
                 </Field>
@@ -663,7 +749,7 @@ export default function SaleNew() {
               <Field label="Notes">
                 <textarea className="textarea" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
               </Field>
-              {privacy.unlocked && (
+              {privacy.enabled && privacy.unlocked && (
                 <label className="check small">
                   <input type="checkbox" checked={hidden} onChange={(e) => setF({ ...f, hidden: e.target.checked })} />
                   Private sale - hide this bill and its devices when locked
@@ -674,7 +760,7 @@ export default function SaleNew() {
               <div><span className="muted">Subtotal</span><b className="num">{money(subtotal)}</b></div>
               <div>
                 <span className="muted">Discount</span>
-                <input className="input num" type="number" min="0" step="0.01" value={f.discount} onChange={(e) => setF({ ...f, discount: e.target.value })} aria-label="Discount" />
+                <input className="input num" inputMode="decimal" value={f.discount} onChange={(e) => setF({ ...f, discount: amountText(e.target.value) })} aria-label="Discount" />
               </div>
               <div>
                 <span className="muted">
@@ -692,13 +778,16 @@ export default function SaleNew() {
                   {rate > 0 ? (
                     <span className="chip solid">Tax invoice · GST {rate}% {inclusive ? 'included' : 'added'}</span>
                   ) : (
-                    <span className="chip plain">{f.mode === 'Cash' && settings.gstOn !== 'all' ? 'Cash bill · no GST' : 'No GST'}</span>
+                    <span className="chip plain">No GST on this bill</span>
                   )}
                 </div>
               )}
               {tax > 0 && (
                 <>
-                  <div><span className="muted">Taxable value</span><span className="num">{money(taxable)}</span></div>
+                  {g.marginScheme && (
+                    <div><span className="muted">GST on margin (used phones, inside the price)</span><span className="num">{money(g.marginTax)}</span></div>
+                  )}
+                  <div><span className="muted">{g.marginScheme ? 'Value without GST' : 'Taxable value'}</span><span className="num">{money(taxable)}</span></div>
                   {split.inter ? (
                     <div><span className="muted">IGST {rate}%</span><span className="num">{money(split.igst)}</span></div>
                   ) : (
@@ -735,6 +824,7 @@ export default function SaleNew() {
         </section>
       </div>
 
+      {confirmDialog}
       <ScanMany
         open={manyOpen}
         onClose={() => {

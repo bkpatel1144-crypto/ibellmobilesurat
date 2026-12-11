@@ -58,7 +58,7 @@ export default function Banks() {
     meta: [
       ['Account', [account.name, account.bankName, account.accountNo].filter(Boolean).join(' · ')],
       ['Period', `${range.from ? fmtDate(range.from) : 'Beginning'} to ${range.to ? fmtDate(range.to) : 'Today'}`],
-      ['Opening balance', money(stmt.opening).replace('₹', 'Rs. ')],
+      ['Opening balance', money(stmt.opening)],
     ],
     columns: [
       { header: 'Date', key: 'date' },

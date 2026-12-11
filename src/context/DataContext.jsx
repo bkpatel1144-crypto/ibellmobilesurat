@@ -13,6 +13,14 @@ import { WA_DEFAULTS } from '../lib/share';
 import { accessoryStock, accLines, cleanSerial, lineQty } from '../lib/accessories';
 import { shopDoc, shopCol } from '../lib/tenant';
 
+/**
+ * Private (hidden) cash bills are OFF in MobileShopBill: every bill counts in Sales, stock, payables,
+ * cash, reports and GST, for everyone who can see the shop. Hiding turnover from the books (and GST)
+ * is a legal risk for shops and for us as the provider, and it could not be made truly private in
+ * the browser anyway. Bills saved as private earlier (CS-…) simply show like any other bill.
+ */
+export const PRIVATE_SALES = false;
+
 const COLLECTIONS = ['parties', 'devices', 'purchases', 'sales', 'returns', 'repairs', 'payments', 'expenses', 'banks', 'audits', 'team', 'accessories', 'stockAdjustments'];
 
 export const DEFAULT_SETTINGS = {
@@ -32,7 +40,7 @@ export const DEFAULT_SETTINGS = {
   defaultTax: 0,
   gstEnabled: false,
   gstRate: 18,
-  gstOn: 'bank', // 'bank' = only bills paid by UPI / card / bank / cheque · 'all' = every bill
+  gstOn: 'all', // GST is charged on every bill (tax depends on the sale, not on how the customer pays)
   gstInclusive: true, // selling price already includes GST
   hsnDefault: '8517',
   staffPerms: { deleteRecords: false, viewProfit: false, reports: false, banks: true, editSettings: false }, // see lib/team.js
@@ -107,7 +115,8 @@ export function DataProvider({ children }) {
     }
   }, [raw.audits, clock]);
 
-  const base = useMemo(() => (unlocked ? raw : applyPrivacy(raw)), [raw, unlocked]);
+  const showAll = !PRIVATE_SALES || unlocked; // true = nothing is hidden
+  const base = useMemo(() => (showAll ? raw : applyPrivacy(raw)), [raw, showAll]);
   const data = useMemo(() => {
     const d = withSettlement(base);
     return { ...d, accStock: accessoryStock(d), audits: raw.audits.filter((a) => !isExpired(a, clock)) };
@@ -117,7 +126,7 @@ export function DataProvider({ children }) {
 
   const accounts = useMemo(() => accountList(data.banks, settings), [data.banks, settings]);
   // true accessory stock (private sales included) - every save checks against this
-  const rawAccStock = useMemo(() => (unlocked ? data.accStock : accessoryStock(raw)), [unlocked, data.accStock, raw]);
+  const rawAccStock = useMemo(() => (showAll ? data.accStock : accessoryStock(raw)), [showAll, data.accStock, raw]);
 
   const hasPasskey = Boolean(secure?.passkeyHash);
 
@@ -174,7 +183,8 @@ export function DataProvider({ children }) {
     ready: loaded.size === COLLECTIONS.length && settingsDoc !== null,
     error,
     privacy: {
-      unlocked,
+      enabled: PRIVATE_SALES, // false: no private bills, no passkey, no hidden view
+      unlocked: showAll,
       hasPasskey,
       passkeyLoaded: secure !== undefined,
       unlock,

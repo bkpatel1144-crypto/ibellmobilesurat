@@ -8,12 +8,12 @@ import { Empty, Segmented, Kpi, Modal, Field, useConfirm } from '../components/u
 import { ExportButtons } from '../components/Filters';
 import Pager from '../components/Pager';
 import { usePaged } from '../lib/usePaged';
-import PaymentFields from '../components/PaymentFields';
+import PaymentFields, { payAccountError } from '../components/PaymentFields';
 import SendRepairModal from '../components/SendRepairModal';
 import PartySelect from '../components/PartySelect';
 import RowActions from '../components/RowActions';
 import { completeRepair, updateRepair, deleteRepair, CASH_ACCOUNT } from '../lib/db';
-import { money, num, today, fmtDate, deviceName } from '../lib/format';
+import { money, num, today, fmtDate, deviceName, amountText } from '../lib/format';
 
 export default function Repairs() {
   const data = useData();
@@ -207,20 +207,35 @@ export default function Repairs() {
 
 function CompleteRepair({ repair, onClose }) {
   const toast = useToast();
+  const { accounts } = useData();
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (repair) setF({ cost: '', date: today(), notes: '', paid: '', mode: 'Cash', accountId: CASH_ACCOUNT });
+    if (repair) {
+      setF({ cost: '', date: today(), notes: '', paid: '', mode: 'Cash', accountId: CASH_ACCOUNT });
+      setError('');
+    }
   }, [repair]);
   const setPay = useCallback((v) => setF((p) => ({ ...p, ...v })), []);
 
   if (!repair || !f) return null;
   const hasParty = Boolean(repair.partyId);
 
+  const paying = hasParty ? num(f.paid) : num(f.cost);
   const submit = async (e) => {
     e.preventDefault();
-    if (num(f.cost) < 0) return;
+    if (f.cost === '' || num(f.cost) < 0) return setError('Enter the repair cost (0 if it was free).');
+    if (!f.date) return setError('Enter the date it came back.');
+    if (f.date > today()) return setError(`The date can't be in the future (${fmtDate(f.date)}).`);
+    if (repair.sentDate && f.date < repair.sentDate) return setError(`It can't come back (${fmtDate(f.date)}) before it was sent (${fmtDate(repair.sentDate)}).`);
+    if (hasParty && num(f.paid) > num(f.cost) + 0.004) return setError('Paid now is more than the repair cost.');
+    if (paying > 0) {
+      const accErr = payAccountError(f.mode, f.accountId, accounts);
+      if (accErr) return setError(accErr);
+    }
+    setError('');
     setBusy(true);
     try {
       // without a party there is no ledger to carry a balance, so the cost is paid in full
@@ -228,7 +243,7 @@ function CompleteRepair({ repair, onClose }) {
       toast(`Repair done · ${money(f.cost)} added to device cost`);
       onClose();
     } catch (err) {
-      toast(err.message, 'error');
+      setError(err.message);
     } finally {
       setBusy(false);
     }
@@ -236,13 +251,13 @@ function CompleteRepair({ repair, onClose }) {
 
   return (
     <Modal open onClose={onClose} title="Repair done" subtitle={`${repair.deviceName} · ${repair.imei}`}>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <div className="form-grid">
           <Field label="Repair cost (₹)" required hint="Added to this device's purchase cost">
-            <input className="input num" type="number" min="0" step="0.01" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} required />
+            <input className="input num" inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: amountText(e.target.value) })} required />
           </Field>
-          <Field label="Received back on">
-            <input className="input" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+          <Field label="Received back on" hint={repair.sentDate ? `Sent on ${fmtDate(repair.sentDate)}` : undefined}>
+            <input className="input" type="date" min={repair.sentDate || undefined} max={today()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
           </Field>
         </div>
         <Field label="Work done / notes">
@@ -256,14 +271,15 @@ function CompleteRepair({ repair, onClose }) {
             {hasParty && (
               <Field label="Paid now (₹)">
                 <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-                  <input className="input num" type="number" min="0" step="0.01" value={f.paid} onChange={(e) => setF({ ...f, paid: e.target.value })} />
+                  <input className="input num" inputMode="decimal" value={f.paid} onChange={(e) => setF({ ...f, paid: amountText(e.target.value) })} />
                   <button type="button" className="btn btn-sm" onClick={() => setF({ ...f, paid: f.cost })}>Full</button>
                 </div>
               </Field>
             )}
-            <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} />
+            <PaymentFields mode={f.mode} accountId={f.accountId} onChange={setPay} out={paying} />
           </div>
         </div>
+        {error && <div className="form-error" role="alert">{error}</div>}
         <div className="modal-foot" style={{ marginTop: 0 }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Mark repaired'}</button>
@@ -278,6 +294,7 @@ function EditRepair({ repair, onClose }) {
   const toast = useToast();
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (repair) {
@@ -300,8 +317,11 @@ function EditRepair({ repair, onClose }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (done && num(f.cost) < 0) return toast('Repair cost cannot be negative', 'error');
-    if (done && f.doneDate < f.sentDate) return toast('Received date is before the sent date', 'error');
+    if (!f.sentDate) return setError('Enter the date it was sent.');
+    if (f.sentDate > today() || (done && f.doneDate > today())) return setError("Dates can't be in the future.");
+    if (done && (f.cost === '' || num(f.cost) < 0)) return setError('Enter the repair cost (0 if it was free).');
+    if (done && f.doneDate < f.sentDate) return setError(`It can't come back (${fmtDate(f.doneDate)}) before it was sent (${fmtDate(f.sentDate)}).`);
+    setError('');
     setBusy(true);
     try {
       const raw = data.raw.repairs.find((x) => x.id === repair.id) || repair;
@@ -309,7 +329,7 @@ function EditRepair({ repair, onClose }) {
       toast('Repair updated');
       onClose();
     } catch (err) {
-      toast(err.message, 'error');
+      setError(err.message);
     } finally {
       setBusy(false);
     }
@@ -317,7 +337,7 @@ function EditRepair({ repair, onClose }) {
 
   return (
     <Modal open onClose={onClose} title="Edit repair" subtitle={`${repair.deviceName} · ${repair.imei}`}>
-      <form onSubmit={submit} className="stack">
+      <form onSubmit={submit} className="stack" noValidate>
         <Field label="Repairer (party)">
           <PartySelect
             value={f.partyId}
@@ -337,15 +357,15 @@ function EditRepair({ repair, onClose }) {
             <input className="input" value={f.issue} onChange={set('issue')} />
           </Field>
           <Field label="Sent on">
-            <input className="input" type="date" value={f.sentDate} onChange={set('sentDate')} required />
+            <input className="input" type="date" max={today()} value={f.sentDate} onChange={set('sentDate')} required />
           </Field>
           {done && (
             <>
               <Field label="Repair cost (₹)" required hint="The phone's cost moves by the difference">
-                <input className="input num" type="number" min="0" step="0.01" value={f.cost} onChange={set('cost')} required />
+                <input className="input num" inputMode="decimal" value={f.cost} onChange={(e) => setF({ ...f, cost: amountText(e.target.value) })} required />
               </Field>
               <Field label="Received back on">
-                <input className="input" type="date" value={f.doneDate} onChange={set('doneDate')} required />
+                <input className="input" type="date" min={f.sentDate || undefined} max={today()} value={f.doneDate} onChange={set('doneDate')} required />
               </Field>
             </>
           )}
@@ -358,6 +378,7 @@ function EditRepair({ repair, onClose }) {
             {f.partyId && <p className="small muted" style={{ margin: 0 }}>Money paid to the repairer is changed on the Payments page.</p>}
           </>
         )}
+        {error && <div className="form-error" role="alert">{error}</div>}
         <div className="modal-foot" style={{ marginTop: 0 }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>

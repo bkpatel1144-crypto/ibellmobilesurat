@@ -160,6 +160,7 @@ function footer() {
       ${col('Company', [['/about', 'About'], ['/pricing', 'Pricing'], ['/contact', 'Contact'], ['/privacy', 'Privacy & cookies'], ['/terms', 'Terms'], [APP, 'Sign in']])}
     </div>
     <div class="foot-bottom"><span>© ${new Date().getFullYear()} ${NAME}. Made in India for mobile shops.</span><span><button type="button" class="linkish" data-cookie-settings>Cookie settings</button> · <a href="mailto:${CONFIG.email}">${CONFIG.email}</a></span></div>
+    <div class="foot-mark" aria-hidden="true"><canvas></canvas></div>
   </div>
 </footer>
 <div class="cookie" id="cookie" role="dialog" aria-label="Cookie choices" hidden>
@@ -199,6 +200,54 @@ function footer() {
     document.documentElement.addEventListener('mouseleave',function(){ring.classList.add('away');glow.classList.add('away')});
     addEventListener('mousedown',function(){ring.classList.add('down')});addEventListener('mouseup',function(){ring.classList.remove('down')});
   }
+  // footer wordmark: dot-matrix letters that fade out downwards; dots near the pointer turn navy / blue
+  var fm=document.querySelector('.foot-mark canvas');
+  if(fm&&fm.getContext){(function(){
+    var box=fm.parentNode,ctx=fm.getContext('2d'),base=document.createElement('canvas'),bctx=base.getContext('2d'),WORD='mobileshopbill',
+      B=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5],W=0,H=0,c=4,g=3,cols=0,rows=0,mask=null,dpr=1,
+      tx=0,ty=0,px=0,py=0,ts=0,ps=0,R=160,raf=0,still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var th=function(i,j){return (B[(j&3)*4+(i&3)]+.5)/16};
+    var font=function(n){return '700 '+n+'px Inter, ui-sans-serif, system-ui, sans-serif'};
+    var build=function(){
+      W=box.clientWidth;if(!W)return;
+      var m=document.createElement('canvas').getContext('2d');m.font=font(100);if('letterSpacing' in m)m.letterSpacing='-4px';
+      var f=100*W/m.measureText(WORD).width;
+      H=Math.round(f*.66);box.style.height=H+'px';
+      c=W<640?2.5:Math.max(3,Math.round(W/320));g=c-Math.max(.8,c*.18);cols=Math.ceil(W/c);rows=Math.ceil(H/c);R=Math.max(90,Math.min(220,W*.13));
+      var sm=document.createElement('canvas');sm.width=cols;sm.height=rows;var sc=sm.getContext('2d');
+      sc.font=font(f/c);if('letterSpacing' in sc)sc.letterSpacing=(-.04*f/c)+'px';sc.fillStyle='#000';sc.fillText(WORD,0,f*.745/c);
+      var d=sc.getImageData(0,0,cols,rows).data;mask=new Uint8Array(cols*rows);
+      for(var k=0;k<cols*rows;k++)mask[k]=d[k*4+3]>120?1:0;
+      dpr=Math.min(2,window.devicePixelRatio||1);
+      fm.width=base.width=Math.round(W*dpr);fm.height=base.height=Math.round(H*dpr);
+      bctx.setTransform(dpr,0,0,dpr,0,0);bctx.clearRect(0,0,W,H);bctx.fillStyle=W<640?'#c9ced8':'#dcdfe6';
+      for(var j=0;j<rows;j++){var t=j/rows,v=t<.5?1:1-(t-.5)/.5*.9;
+        for(var i=0;i<cols;i++)if(mask[j*cols+i]&&v>th(i,j))bctx.fillRect(i*c,j*c,g,g)}
+      draw();
+    };
+    var draw=function(){
+      raf=0;px+=(tx-px)*.2;py+=(ty-py)*.2;ps+=(ts-ps)*.12;
+      ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,fm.width,fm.height);ctx.drawImage(base,0,0);
+      if(ps>.01&&mask){ctx.setTransform(dpr,0,0,dpr,0,0);
+        var i0=Math.max(0,Math.floor((px-R)/c)),i1=Math.min(cols-1,Math.ceil((px+R)/c)),j0=Math.max(0,Math.floor((py-R)/c)),j1=Math.min(rows-1,Math.ceil((py+R)/c));
+        for(var j=j0;j<=j1;j++)for(var i=i0;i<=i1;i++){if(!mask[j*cols+i])continue;
+          var dx=i*c+c/2-px,dy=j*c+c/2-py,k=(1-Math.sqrt(dx*dx+dy*dy)/R)*ps;
+          if(k<=0||k*1.3<th(i,j))continue;
+          ctx.fillStyle=k>.55?'#0b1a4a':k>.28?'#1d5bff':'#8fb3ff';ctx.fillRect(i*c,j*c,g,g)}}
+      if(Math.abs(tx-px)+Math.abs(ty-py)>.3||Math.abs(ts-ps)>.005)raf=requestAnimationFrame(draw);
+    };
+    var kick=function(){if(!raf)raf=requestAnimationFrame(draw)};
+    if(!still){
+      addEventListener('pointermove',function(e){var r=fm.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,
+        near=x>-R&&x<r.width+R&&y>-R&&y<r.height+R;
+        if(near){if(ps<.02){px=x;py=y}tx=x;ty=y;ts=1}else ts=0;
+        if(near||ps>.01)kick()},{passive:true});
+      document.documentElement.addEventListener('mouseleave',function(){ts=0;kick()});
+    }
+    var ready=document.fonts&&document.fonts.load?document.fonts.load(font(100)).catch(function(){}):Promise.resolve();
+    ready.then(build);
+    var rt=0;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(build,150)});
+  })()}
   if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{rootMargin:'0px 0px -8% 0px'});document.querySelectorAll('.reveal').forEach(function(el){io.observe(el)})}else{document.querySelectorAll('.reveal').forEach(function(el){el.classList.add('in')})}
 })();
 </script>

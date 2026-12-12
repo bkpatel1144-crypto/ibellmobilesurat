@@ -319,6 +319,9 @@ a.card:hover .more .ic { transform: translateX(3px); }
 .foot .about p { color: var(--ink-3); font-size: 14px; margin-top: 14px; max-width: 300px; }
 .foot .about img { height: 32px; width: auto; }
 .foot-bottom { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 48px; padding-top: 24px; font-size: 13px; color: var(--ink-3); }
+.foot:has(.foot-mark) { padding-bottom: 0; }
+.foot-mark { position: relative; margin-top: clamp(28px, 4vw, 56px); height: clamp(60px, 12vw, 300px); overflow: hidden; user-select: none; }
+.foot-mark canvas { display: block; width: 100%; height: 100%; }
 
 /* reveal on scroll */
 .reveal { opacity: 0; transform: translateY(14px); transition: opacity .6s ease, transform .6s ease; }

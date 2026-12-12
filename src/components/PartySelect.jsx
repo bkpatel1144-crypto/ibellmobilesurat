@@ -9,7 +9,8 @@ import PartyForm from './PartyForm';
  * chosen value when no party is selected.
  */
 export default function PartySelect({ value, onChange, placeholder = 'Search party…', allowEmpty, emptyLabel = 'None', defaultType }) {
-  const { parties } = useData();
+  const { parties, can } = useData();
+  const mayAdd = can('parties.add');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -63,7 +64,7 @@ export default function PartySelect({ value, onChange, placeholder = 'Search par
       // Enter inside the picker must never submit the surrounding form (sale / purchase)
       e.preventDefault();
       if (open && options[active]) pick(options[active].party);
-      else if (q.trim()) addNew();
+      else if (q.trim() && mayAdd) addNew();
     }
   };
 
@@ -102,9 +103,11 @@ export default function PartySelect({ value, onChange, placeholder = 'Search par
             autoComplete="off"
           />
         </div>
-        <button type="button" className="btn btn-icon" onClick={() => { setNewName(q.trim()); setAdding(true); }} aria-label="Add new party" title="Add new party">
-          <Plus size={18} />
-        </button>
+        {mayAdd && (
+          <button type="button" className="btn btn-icon" onClick={() => { setNewName(q.trim()); setAdding(true); }} aria-label="Add new party" title="Add new party">
+            <Plus size={18} />
+          </button>
+        )}
       </div>
       {open && (
         <div className="combo-list glass--large" role="listbox" onMouseDown={() => clearTimeout(blurTimer.current)}>
@@ -129,7 +132,7 @@ export default function PartySelect({ value, onChange, placeholder = 'Search par
             );
           })}
           {!options.length &&
-            (q.trim() ? (
+            (q.trim() && mayAdd ? (
               <button type="button" className="combo-item active" onMouseDown={(e) => e.preventDefault()} onClick={addNew}>
                 <span className="row" style={{ gap: 8, flexWrap: 'nowrap', minWidth: 0 }}>
                   <Plus size={15} style={{ flex: 'none' }} aria-hidden="true" />
@@ -140,7 +143,7 @@ export default function PartySelect({ value, onChange, placeholder = 'Search par
                 <span className="muted small">Enter</span>
               </button>
             ) : (
-              <div className="muted small" style={{ padding: 12 }}>No party yet. Use + to add one.</div>
+              <div className="muted small" style={{ padding: 12 }}>{mayAdd ? 'No party yet. Use + to add one.' : 'No matching party.'}</div>
             ))}
         </div>
       )}

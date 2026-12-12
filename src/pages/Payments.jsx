@@ -18,8 +18,8 @@ import { money, num, fmtDate, inRange, byDateDesc } from '../lib/format';
 const REF_LINK = { sale: '/sales/', purchase: '/purchases/', saleReturn: '/returns/', purchaseReturn: '/returns/' };
 
 export default function Payments() {
-  const { payments, accounts, settings } = useData();
-  const canDelete = useData().can('deleteRecords');
+  const { payments, accounts, settings, can } = useData();
+  const canDelete = can('payments.delete');
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
   const [range, setRange] = useState(defaultRange);
@@ -112,11 +112,13 @@ export default function Payments() {
         title="Payments"
         subtitle="All money received and paid"
         actions={
-          <>
-            <button className="btn" onClick={() => setTransfer(true)}><ArrowLeftRight size={16} /> Transfer</button>
-            <button className="btn" onClick={() => setForm({ preset: { direction: 'out' } })}><ArrowUpRight size={16} /> Pay</button>
-            <button className="btn btn-primary" onClick={() => setForm({ preset: { direction: 'in' } })}><Plus size={16} /> Receive</button>
-          </>
+          can('payments.add') && (
+            <>
+              <button className="btn" onClick={() => setTransfer(true)}><ArrowLeftRight size={16} /> Transfer</button>
+              <button className="btn" onClick={() => setForm({ preset: { direction: 'out' } })}><ArrowUpRight size={16} /> Pay</button>
+              <button className="btn btn-primary" onClick={() => setForm({ preset: { direction: 'in' } })}><Plus size={16} /> Receive</button>
+            </>
+          )
         }
       />
       <div className="stack">
@@ -176,7 +178,7 @@ export default function Payments() {
                       <td className="num neg">{p.direction === 'out' ? money(p.amount) : ''}</td>
                       <td className="actions">
                         <RowActions
-                          onEdit={() => (p.direction === 'transfer' ? setEditTransfer(p) : setForm({ payment: p }))}
+                          onEdit={can('payments.edit') ? () => (p.direction === 'transfer' ? setEditTransfer(p) : setForm({ payment: p })) : null}
                           onDelete={canDelete ? () => remove(p) : null}
                           editLabel={p.direction === 'transfer' ? 'Edit transfer' : 'Edit payment'}
                           deleteLabel={p.direction === 'transfer' ? 'Delete transfer' : 'Delete payment'}

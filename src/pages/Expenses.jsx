@@ -19,8 +19,8 @@ import { money, num, fmtDate, inRange, byDateDesc, today, amountText, EXPENSE_CA
 export const REPAIR_CATEGORY = 'Phone repair';
 
 export default function Expenses() {
-  const { expenses, accounts, settings, repairs, payments, devices } = useData();
-  const canDelete = useData().can('deleteRecords');
+  const { expenses, accounts, settings, repairs, payments, devices, can } = useData();
+  const canDelete = can('expenses.delete');
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
   const [range, setRange] = useState(defaultRange);
@@ -134,9 +134,11 @@ export default function Expenses() {
         title="Expenses"
         subtitle="Shop running costs and phone repair spending"
         actions={
-          <button className="btn btn-primary" onClick={() => setEditing({})}>
-            <Plus size={16} /> Add expense
-          </button>
+          can('expenses.add') && (
+            <button className="btn btn-primary" onClick={() => setEditing({})}>
+              <Plus size={16} /> Add expense
+            </button>
+          )
         }
       />
       <div className="stack">
@@ -211,7 +213,7 @@ export default function Expenses() {
                           <td className="small">{e.mode} · <span className="muted">{accountName(accounts, e.accountId)}</span></td>
                           <td className="num cell-main">{money(e.amount)}</td>
                           <td className="actions">
-                            <RowActions onEdit={() => setEditing(e)} onDelete={canDelete ? () => remove(e) : null} editLabel="Edit expense" deleteLabel="Delete expense" />
+                            <RowActions onEdit={can('expenses.edit') ? () => setEditing(e) : null} onDelete={canDelete ? () => remove(e) : null} editLabel="Edit expense" deleteLabel="Delete expense" />
                           </td>
                         </tr>
                       ),
@@ -225,7 +227,7 @@ export default function Expenses() {
               <Pager {...pg.pager} />
               </>
             ) : (
-              <Empty icon={kind === 'repair' ? Wrench : Receipt} title={kind === 'repair' ? 'No phone repairs in this period' : 'No expenses in this period'} action={kind !== 'repair' && <button className="btn btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add expense</button>} />
+              <Empty icon={kind === 'repair' ? Wrench : Receipt} title={kind === 'repair' ? 'No phone repairs in this period' : 'No expenses in this period'} action={kind !== 'repair' && can('expenses.add') && <button className="btn btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add expense</button>} />
             )}
           </section>
           <div className="stack">

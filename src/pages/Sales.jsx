@@ -18,7 +18,7 @@ import { accMatches, billItemsText, billItemNames, billUnits, lineQty, accLines 
 export default function Sales() {
   const data = useData();
   const { sales, settings, privacy, can } = data;
-  const canDelete = can('deleteRecords');
+  const canDelete = can('sales.delete');
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
   const showProfit = can('viewProfit');
@@ -173,9 +173,11 @@ export default function Sales() {
         title="Sales"
         subtitle={`${rows.length} bill(s) · ${tot.devices} item(s) · ${money(tot.total)}${tot.returned ? ` net of ${money(tot.returned)} returns` : ''}`}
         actions={
-          <Link to="/sales/new" className="btn btn-primary">
-            <Plus size={16} /> New Sale
-          </Link>
+          can('sales.add') && (
+            <Link to="/sales/new" className="btn btn-primary">
+              <Plus size={16} /> New Sale
+            </Link>
+          )
         }
       />
       <section className="card card-lg">
@@ -245,7 +247,7 @@ export default function Sales() {
                             message: saleMessage(x, settings),
                             phone: x.customerPhone || data.parties.find((p) => p.id === x.partyId)?.phone,
                           }}
-                          onEdit={() => navigate(`/sales/${x.id}?edit=1`)}
+                          onEdit={can('sales.edit') ? () => navigate(`/sales/${x.id}?edit=1`) : null}
                           onDelete={canDelete ? () => remove(x) : null}
                           editLabel={`Edit ${x.invoiceNo}`}
                           deleteLabel={`Delete ${x.invoiceNo}`}
@@ -275,7 +277,7 @@ export default function Sales() {
           <Empty
             icon={ShoppingCart}
             title="No sales in this period"
-            action={<Link to="/sales/new" className="btn btn-primary"><Plus size={16} /> New Sale</Link>}
+            action={can('sales.add') && <Link to="/sales/new" className="btn btn-primary"><Plus size={16} /> New Sale</Link>}
           />
         )}
       </section>

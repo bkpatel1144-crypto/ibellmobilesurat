@@ -47,7 +47,8 @@ import { FONTS, ACCENTS, DUOS, TONES, preloadFonts, textOn } from '../lib/prefs'
 import { fmtDate, today, addDays } from '../lib/format';
 import { validGstin, gstinProblem, stateOf, stateName } from '../lib/gst';
 import { WA_DEFAULTS, WA_FIELDS } from '../lib/share';
-import { PERMS, STAFF_DEFAULTS, saveMember, removeMember, inviteMember, emailKey } from '../lib/team';
+import { PERMS, STAFF_DEFAULTS, saveMember, saveAccess, removeMember, inviteMember, emailKey } from '../lib/team';
+import { ACTIONS, MODULES, PRESETS, presetOf, normalizeAccess, matchPreset } from '../lib/access';
 import { inviteKey } from '../lib/saas';
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -910,13 +911,15 @@ function TeamTab() {
   const [confirmDialog, confirm] = useConfirm();
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(null);
+  const [accessFor, setAccessFor] = useState(null);
   const members = [...raw.team].sort((a, b) => (a.role === b.role ? (a.email || a.id).localeCompare(b.email || b.id) : a.role === 'owner' ? -1 : 1));
   const perms = { ...STAFF_DEFAULTS, ...(settings.staffPerms || {}) };
+  const standardCount = members.filter((m) => m.role !== 'owner' && !Array.isArray(m.access)).length;
 
   const setPerm = async (key, value) => {
     try {
       await saveSettings({ staffPerms: { ...perms, [key]: value } });
-      toast(`Staff: ${PERMS.find((p) => p.key === key).label} ${value ? 'on' : 'off'}`);
+      toast(`Standard staff: ${PERMS.find((p) => p.key === key).label} ${value ? 'on' : 'off'}`);
     } catch (e) {
       toast(e.message, 'error');
     }
@@ -949,7 +952,7 @@ function TeamTab() {
 
   return (
     <div className="stack">
-      <Section title="Team" desc="Everyone who can sign in. Owners can do everything; staff get the permissions below.">
+      <Section title="Team" desc="Everyone who can sign in. Owners can do everything. For each staff member, choose exactly what they can see and change with Access.">
         <div className="row-between" style={{ marginBottom: 12 }}>
           <span className="small muted">{members.length} member(s)</span>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>
@@ -959,11 +962,13 @@ function TeamTab() {
         <div className="table-wrap">
           <table className="table">
             <thead>
-              <tr><th>Name</th><th>E-mail</th><th>Role</th><th>Access</th><th className="actions">Actions</th></tr>
+              <tr><th>Name</th><th>E-mail / mobile</th><th>Role</th><th>Access</th><th>Status</th><th className="actions">Actions</th></tr>
             </thead>
             <tbody>
               {members.map((m) => {
                 const self = m.id === me.email;
+                const owner = m.role === 'owner';
+                const custom = Array.isArray(m.access);
                 return (
                   <tr key={m.id}>
                     <td className="cell-main">{m.name || '—'}{self && <span className="chip plain" style={{ marginLeft: 6 }}>You</span>}</td>
@@ -980,6 +985,15 @@ function TeamTab() {
                         <option value="owner">Owner</option>
                         <option value="staff">Staff</option>
                       </select>
+                    </td>
+                    <td>
+                      {owner ? (
+                        <span className="chip plain">Everything</span>
+                      ) : (
+                        <button type="button" className="btn btn-sm" onClick={() => setAccessFor(m)} aria-label={`Access of ${m.name || m.id}`}>
+                          <ShieldCheck size={14} /> {custom ? presetOf(m.preset)?.label || 'Custom' : 'Standard staff'}
+                        </button>
+                      )}
                     </td>
                     <td>
                       <Toggle
@@ -1006,7 +1020,20 @@ function TeamTab() {
         </div>
       </Section>
 
-      <Section title="Staff permissions" desc="What staff members may do. Owners always can. These are also enforced by the database rules.">
+      <Section title="Ready-made access" desc="Pick one for a person with Access, then change any box you like. Every choice is also enforced by the database, not only hidden on screen.">
+        <div className="stack-sm">
+          {PRESETS.map((p) => (
+            <OptionRow key={p.key} title={p.label} desc={p.desc}>
+              <span className="chip plain">{p.access.length} permissions</span>
+            </OptionRow>
+          ))}
+        </div>
+      </Section>
+
+      <Section
+        title="Standard staff permissions"
+        desc={`Shop-wide switches for staff whose Access is "Standard staff"${standardCount ? ` (${standardCount} now)` : ''}. Staff with their own Access ignore these. Owners always can.`}
+      >
         {PERMS.map((p) => (
           <OptionRow key={p.key} title={p.label} desc={p.desc}>
             <Toggle checked={Boolean(perms[p.key])} onChange={(e) => setPerm(p.key, e.target.checked)} label={perms[p.key] ? 'Allowed' : 'Not allowed'} />
@@ -1018,6 +1045,136 @@ function TeamTab() {
       {confirmDialog}
       <AddMember open={adding} onClose={() => setAdding(false)} existing={members.map((m) => m.id)} />
       <EditMember member={renaming} onSave={change} onClose={() => setRenaming(null)} />
+      <AccessModal member={accessFor} onClose={() => setAccessFor(null)} />
+    </div>
+  );
+}
+
+/** Choose a preset, then tick exactly what this person may view / add / edit / delete. */
+function AccessModal({ member, onClose }) {
+  const toast = useToast();
+  const [mode, setMode] = useState('standard'); // 'standard' | preset key | 'custom'
+  const [list, setList] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!member) return;
+    if (Array.isArray(member.access)) {
+      setList(normalizeAccess(member.access));
+      setMode(member.preset && presetOf(member.preset) ? matchPreset(member.access) : 'custom');
+    } else {
+      setList([]);
+      setMode('standard');
+    }
+  }, [member]);
+
+  const choose = (key) => {
+    setMode(key);
+    const p = presetOf(key);
+    if (p) setList(normalizeAccess(p.access));
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      if (mode === 'standard') await saveAccess(member.id, null);
+      else await saveAccess(member.id, list, matchPreset(list));
+      toast(`Access saved for ${member.name || member.id}`);
+      onClose();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open={Boolean(member)} onClose={onClose} title={`Access · ${member?.name || member?.id || ''}`} subtitle={member?.email || member?.id} size="wide">
+      <div className="stack">
+        <Field label="Start from">
+          <select className="select" value={mode} onChange={(e) => (e.target.value === 'custom' ? setMode('custom') : choose(e.target.value))} aria-label="Access preset">
+            <option value="standard">Standard staff (shop-wide switches)</option>
+            {PRESETS.map((p) => (
+              <option key={p.key} value={p.key}>{p.label}</option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
+        </Field>
+        {mode === 'standard' ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            This person uses the shop-wide &quot;Standard staff permissions&quot; on the Team page: they can view and add everywhere, and the switches decide
+            delete, profit, reports, banks and settings. Pick a preset or Custom to give them their own access.
+          </p>
+        ) : (
+          <>
+            <p className="small muted" style={{ margin: 0 }}>{presetOf(mode)?.desc || 'Tick exactly what this person may do. Add, Edit or Delete also turns on View.'}</p>
+            <AccessGrid
+              value={list}
+              onChange={(next) => {
+                setList(next);
+                setMode(matchPreset(next));
+              }}
+            />
+          </>
+        )}
+        <div className="modal-foot" style={{ marginTop: 0 }}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save access'}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function AccessGrid({ value, onChange }) {
+  const set = new Set(value);
+  const toggle = (m, a, on) => {
+    const next = new Set(set);
+    if (on) {
+      next.add(`${m.key}.${a}`);
+      if (m.actions.includes('view')) next.add(`${m.key}.view`);
+    } else {
+      next.delete(`${m.key}.${a}`);
+      if (a === 'view') m.actions.forEach((x) => next.delete(`${m.key}.${x}`)); // no view → nothing else
+    }
+    onChange(normalizeAccess([...next]));
+  };
+  return (
+    <div className="table-wrap">
+      <table className="table access-grid">
+        <thead>
+          <tr>
+            <th>Part of the shop</th>
+            {ACTIONS.map((a) => (
+              <th key={a.key} className="center">{a.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {MODULES.map((m) => (
+            <tr key={m.key}>
+              <td>
+                <div className="cell-main">{m.label}</div>
+                <div className="cell-sub">{m.desc}</div>
+              </td>
+              {ACTIONS.map((a) => (
+                <td key={a.key} className="center">
+                  {m.actions.includes(a.key) ? (
+                    <input
+                      type="checkbox"
+                      className="access-check"
+                      checked={set.has(`${m.key}.${a.key}`)}
+                      onChange={(e) => toggle(m, a.key, e.target.checked)}
+                      aria-label={`${m.label}: ${a.label}`}
+                    />
+                  ) : (
+                    <span className="muted" aria-hidden="true">—</span>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -1056,12 +1213,12 @@ function EditMember({ member, onSave, onClose }) {
 function AddMember({ open, onClose, existing }) {
   const toast = useToast();
   const { settings } = useData();
-  const [f, setF] = useState({ name: '', email: '', role: 'staff' });
+  const [f, setF] = useState({ name: '', email: '', role: 'staff', preset: 'standard' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (open) {
-      setF({ name: '', email: '', role: 'staff' });
+      setF({ name: '', email: '', role: 'staff', preset: 'standard' });
       setError('');
     }
   }, [open]);
@@ -1076,7 +1233,8 @@ function AddMember({ open, onClose, existing }) {
     if (existing.includes(key)) return setError('This person is already in the team.');
     setBusy(true);
     try {
-      await inviteMember({ key, name: f.name, role: f.role, shopName: settings.shopName });
+      const p = f.role === 'staff' ? presetOf(f.preset) : null;
+      await inviteMember({ key, name: f.name, role: f.role, shopName: settings.shopName, access: p ? p.access : null, preset: p ? p.key : '' });
       toast(`${f.name || key} added - they sign in with ${key.includes('@') ? 'Google' : 'this mobile number (OTP)'}`);
       onClose();
     } catch (err) {
@@ -1096,6 +1254,16 @@ function AddMember({ open, onClose, existing }) {
         <Field label="Role">
           <Segmented label="Role" value={f.role} onChange={(v) => setF({ ...f, role: v })} options={[{ value: 'staff', label: 'Staff' }, { value: 'owner', label: 'Owner' }]} />
         </Field>
+        {f.role === 'staff' && (
+          <Field label="Access" hint={presetOf(f.preset)?.desc || 'Uses the shop-wide Standard staff permissions. You can fine-tune anyone later with Access.'}>
+            <select className="select" value={f.preset} onChange={(e) => setF({ ...f, preset: e.target.value })} aria-label="Access">
+              <option value="standard">Standard staff (shop-wide switches)</option>
+              {PRESETS.map((p) => (
+                <option key={p.key} value={p.key}>{p.label}</option>
+              ))}
+            </select>
+          </Field>
+        )}
         {error && <div className="form-error">{error}</div>}
         <div className="modal-foot" style={{ marginTop: 0 }}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>

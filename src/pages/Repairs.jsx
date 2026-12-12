@@ -18,7 +18,8 @@ import { money, num, today, fmtDate, deviceName, amountText } from '../lib/forma
 export default function Repairs() {
   const data = useData();
   const { repairs, devices, settings } = data;
-  const canDelete = data.can('deleteRecords');
+  const canDelete = data.can('repairs.delete');
+  const canEdit = data.can('repairs.edit');
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
   const [tab, setTab] = useState('in_repair');
@@ -102,9 +103,11 @@ export default function Repairs() {
         title="Repairs"
         subtitle="Devices sent for repair; the repair cost is added to the device's cost"
         actions={
-          <button className="btn btn-primary" onClick={() => setPicking(true)}>
-            <Plus size={16} /> Send to repair
-          </button>
+          data.can('repairs.add') && (
+            <button className="btn btn-primary" onClick={() => setPicking(true)}>
+              <Plus size={16} /> Send to repair
+            </button>
+          )
         }
       />
       <div className="stack">
@@ -163,13 +166,13 @@ export default function Repairs() {
                       <td className="num">{r.status === 'done' ? <b>{money(r.cost)}</b> : <span className="chip caution">In repair</span>}</td>
                       <td className="actions">
                         <RowActions
-                          onEdit={() => setEditing(r)}
+                          onEdit={canEdit ? () => setEditing(r) : null}
                           onDelete={canDelete ? () => remove(r) : null}
                           editLabel="Edit repair"
                           deleteLabel={r.status === 'done' ? 'Delete repair' : 'Cancel repair'}
                           more={[{ label: 'IMEI timeline', icon: History, to: `/timeline/${r.imei}` }]}
                         >
-                          {r.status === 'in_repair' && (
+                          {canEdit && r.status === 'in_repair' && (
                             <button className="btn btn-sm btn-primary" onClick={() => setCompleting(r)}>
                               <CircleCheckBig size={14} /> Repair done
                             </button>

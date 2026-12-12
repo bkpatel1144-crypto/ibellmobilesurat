@@ -17,7 +17,7 @@ export default function AccessoryView() {
   const data = useData();
   const { accessories, accStock, purchases, sales, returns, stockAdjustments, can } = data;
   const showCost = can('viewProfit');
-  const canDelete = can('deleteRecords');
+  const canDelete = can('accessories.delete');
   const navigate = useNavigate();
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
@@ -116,15 +116,15 @@ export default function AccessoryView() {
         }
         actions={
           <>
-            <button className="btn" onClick={() => setEditing(true)}><Pencil size={16} /> Edit</button>
-            <button className="btn" onClick={() => setAdjust(true)}><SlidersHorizontal size={16} /> Adjust stock</button>
+            {can('accessories.edit') && <button className="btn" onClick={() => setEditing(true)}><Pencil size={16} /> Edit</button>}
+            {can('accessories.edit') && <button className="btn" onClick={() => setAdjust(true)}><SlidersHorizontal size={16} /> Adjust stock</button>}
             <MoreMenu
               items={[
                 { label: 'Print labels', icon: Barcode, onClick: () => setLabels(true) },
                 { label: 'Delete accessory', icon: Trash2, onClick: remove, danger: true, hidden: !canDelete },
               ]}
             />
-            {st?.qty > 0 && (
+            {can('sales.add') && st?.qty > 0 && (
               <Link className="btn btn-primary" to={`/sales/new?accessory=${a.id}`}><ShoppingCart size={16} /> Sell</Link>
             )}
           </>

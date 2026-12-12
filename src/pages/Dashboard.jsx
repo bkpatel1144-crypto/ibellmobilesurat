@@ -24,8 +24,19 @@ import { periodPnl } from '../lib/pnl';
 
 export default function Dashboard() {
   const data = useData();
-  const { sales, purchases, devices, repairs, expenses, parties, accounts, returns } = data;
+  const { sales, purchases, devices, repairs, expenses, parties, accounts, returns, can, me } = data;
   const navigate = useNavigate();
+  // each card shows only for people allowed to see that part of the shop (owners see everything)
+  const see = {
+    sales: can('sales.view'),
+    purchases: can('purchases.view'),
+    stock: can('stock.view'),
+    acc: can('accessories.view'),
+    repairs: can('repairs.view'),
+    parties: can('parties.view'),
+    banks: can('banks.view'),
+    profit: can('profit.view') && can('sales.view'),
+  };
 
   const s = useMemo(() => {
     const t = today();
@@ -151,21 +162,26 @@ export default function Dashboard() {
         subtitle={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
         actions={
           <>
-            <Link to="/purchases/new" className="btn">
-              <ShoppingBag size={16} /> Purchase
-            </Link>
-            <Link to="/sales/new" className="btn btn-primary">
-              <Plus size={16} /> New Sale
-            </Link>
+            {can('purchases.add') && (
+              <Link to="/purchases/new" className="btn">
+                <ShoppingBag size={16} /> Purchase
+              </Link>
+            )}
+            {can('sales.add') && (
+              <Link to="/sales/new" className="btn btn-primary">
+                <Plus size={16} /> New Sale
+              </Link>
+            )}
           </>
         }
       />
 
       <div className="stack">
+        {me.custom && <AccessCard can={can} />}
         <div className="kpis cascade">
-          <Kpi inverse icon={ShoppingCart} label="Today's sales" value={money(s.todayTotal)} sub={`${s.todayCount} bill(s)${s.todayReturns ? ` · ${s.todayReturns} return(s)` : ''}`} />
-          <Kpi icon={IndianRupee} label="This month sales" value={money(s.monthTotal)} sub={`${s.monthCount} bill(s)${s.monthReturns ? ` · net of ${money(s.monthReturns)} returns` : ''}`} />
-          {data.can('viewProfit') && (
+          {see.sales && <Kpi inverse icon={ShoppingCart} label="Today's sales" value={money(s.todayTotal)} sub={`${s.todayCount} bill(s)${s.todayReturns ? ` · ${s.todayReturns} return(s)` : ''}`} />}
+          {see.sales && <Kpi icon={IndianRupee} label="This month sales" value={money(s.monthTotal)} sub={`${s.monthCount} bill(s)${s.monthReturns ? ` · net of ${money(s.monthReturns)} returns` : ''}`} />}
+          {see.profit && (
             <Kpi
               icon={TrendingUp}
               label="Month net profit"
@@ -173,25 +189,25 @@ export default function Dashboard() {
               sub={`Gross ${money(s.monthProfit)} − exp. ${money(s.monthExpenses)}${s.monthAdj ? ` · stock adj. ${money(s.monthAdj)}` : ''}`}
             />
           )}
-          <Kpi
+          {see.stock && <Kpi
             icon={Boxes}
             label="Stock"
             value={`${s.stockCount} ${s.stockCount === 1 ? 'device' : 'devices'}`}
             sub={data.can('viewProfit') ? `Value ${money(s.stockValue)} · ${s.newCount} new` : `${s.newCount} new`}
-          />
-          <Kpi
+          />}
+          {see.acc && <Kpi
             icon={Headphones}
             label="Accessories"
             value={`${s.accPieces} pieces`}
             sub={[data.can('viewProfit') && `Value ${money(s.accValue)}`, s.accLow > 0 && `${s.accLow} low / out`].filter(Boolean).join(' · ') || `${data.accessories.length} items`}
-          />
-          <Kpi icon={Wrench} label="In repair" value={s.repairCount} sub="Devices at repair" />
-          <Kpi icon={ArrowDownLeft} label="To receive" value={money(s.receive)} sub="From parties" />
-          <Kpi icon={ArrowUpRight} label="To pay" value={money(s.pay)} sub="To parties" />
-          {data.can('banks') && <Kpi icon={Wallet} label="Cash + Bank" value={money(s.cash)} sub={`${accounts.length} account(s)`} />}
+          />}
+          {see.repairs && <Kpi icon={Wrench} label="In repair" value={s.repairCount} sub="Devices at repair" />}
+          {see.parties && <Kpi icon={ArrowDownLeft} label="To receive" value={money(s.receive)} sub="From parties" />}
+          {see.parties && <Kpi icon={ArrowUpRight} label="To pay" value={money(s.pay)} sub="To parties" />}
+          {see.banks && <Kpi icon={Wallet} label="Cash + Bank" value={money(s.cash)} sub={`${accounts.length} account(s)`} />}
         </div>
 
-        <div className="grid grid-main-side">
+        {see.sales && <div className="grid grid-main-side">
           <section className="card card-lg">
             <div className="card-head">
               <div>
@@ -207,10 +223,10 @@ export default function Dashboard() {
             </div>
             <BarList rows={s.brands} empty="No sales this month yet." />
           </section>
-        </div>
+        </div>}
 
-        <div className="grid grid-2">
-          <section className="card card-lg">
+        {(see.sales || see.purchases || see.repairs) && <div className="grid grid-2">
+          {see.sales && <section className="card card-lg">
             <div className="card-head">
               <h2>Recent sales</h2>
               <Link to="/sales" className="btn btn-ghost btn-sm">View all</Link>
@@ -235,10 +251,10 @@ export default function Dashboard() {
             ) : (
               <Empty icon={ShoppingCart} title="No sales yet" />
             )}
-          </section>
+          </section>}
 
-          <section className="card card-lg">
-            <div className="card-head">
+          {(see.purchases || see.repairs) && <section className="card card-lg">
+            {see.purchases && <><div className="card-head">
               <h2>Recent purchases</h2>
               <Link to="/purchases" className="btn btn-ghost btn-sm">View all</Link>
             </div>
@@ -261,8 +277,8 @@ export default function Dashboard() {
               </div>
             ) : (
               <Empty icon={ShoppingBag} title="No purchases yet" />
-            )}
-            {s.openRepairs.length > 0 && (
+            )}</>}
+            {see.repairs && s.openRepairs.length > 0 && (
               <>
                 <div className="card-head" style={{ marginTop: 20 }}>
                   <h3>At repair</h3>
@@ -280,9 +296,51 @@ export default function Dashboard() {
                 </div>
               </>
             )}
-          </section>
-        </div>
+            {!see.purchases && see.repairs && !s.openRepairs.length && <Empty icon={Wrench} title="No phones at repair" />}
+          </section>}
+        </div>}
       </div>
     </div>
+  );
+}
+
+// For per-person access: the parts of the shop this person can open, one tap away.
+const LINKS = [
+  ['sales.view', '/sales', 'Sales'],
+  ['purchases.view', '/purchases', 'Purchases'],
+  ['returns.view', '/returns', 'Returns'],
+  ['stock.view', '/stock', 'Stock'],
+  ['accessories.view', '/accessories', 'Accessories'],
+  ['repairs.view', '/repairs', 'Repairs'],
+  ['audit.view', '/audit', 'Stock audit'],
+  ['parties.view', '/parties', 'Parties'],
+  ['payments.view', '/payments', 'Payments'],
+  ['expenses.view', '/expenses', 'Expenses'],
+  ['banks.view', '/banks', 'Banks'],
+  ['reports.view', '/analysis', 'Analysis'],
+  ['reports.view', '/gst', 'GST report'],
+  ['activity.view', '/activity', 'Activity log'],
+];
+
+function AccessCard({ can }) {
+  const links = LINKS.filter(([p]) => can(p));
+  return (
+    <section className="card">
+      <div className="card-head">
+        <div>
+          <h2>Your access</h2>
+          <p className="muted small" style={{ margin: 0 }}>The shop owner chose what you can open. Ask them in Settings → Team if you need more.</p>
+        </div>
+      </div>
+      {links.length ? (
+        <div className="row" style={{ gap: 8 }}>
+          {links.map(([p, to, label]) => (
+            <Link key={to} to={to} className="btn btn-sm">{label}</Link>
+          ))}
+        </div>
+      ) : (
+        <p className="muted small" style={{ margin: 0 }}>You don't have access to any part of the shop yet.</p>
+      )}
+    </section>
   );
 }

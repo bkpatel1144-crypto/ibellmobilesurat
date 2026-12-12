@@ -25,7 +25,7 @@ export default function Parties() {
   const [filter, setFilter] = useState('all');
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
-  const canDelete = data.can('deleteRecords');
+  const canDelete = data.can('parties.delete');
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
 
@@ -97,9 +97,11 @@ export default function Parties() {
         title="Parties"
         subtitle="People and shops you buy from and sell to"
         actions={
-          <button className="btn btn-primary" onClick={() => setAdding(true)}>
-            <Plus size={16} /> New Party
-          </button>
+          data.can('parties.add') && (
+            <button className="btn btn-primary" onClick={() => setAdding(true)}>
+              <Plus size={16} /> New Party
+            </button>
+          )
         }
       />
       <div className="stack">
@@ -161,7 +163,7 @@ export default function Parties() {
                         </td>
                         <td className="actions">
                           <RowActions
-                            onEdit={() => setEditing(p)}
+                            onEdit={data.can('parties.edit') ? () => setEditing(p) : null}
                             onDelete={canDelete && !partyInUse(p.id, data.raw) ? () => remove(p) : null}
                             editLabel={`Edit ${p.name}`}
                             deleteLabel={`Delete ${p.name}`}
@@ -176,7 +178,7 @@ export default function Parties() {
             <Pager {...pg.pager} />
             </>
           ) : (
-            <Empty icon={Users} title="No parties" action={<button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> New Party</button>} />
+            <Empty icon={Users} title="No parties" action={data.can('parties.add') && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> New Party</button>} />
           )}
         </section>
       </div>

@@ -61,11 +61,41 @@ service cloud.firestore {
       return member(s) && get(teamPath(s)).data.role == 'owner';
     }
 
-    // owner, or staff whose permission p is switched on in the shop's settings
+    // ---- per-person access (Settings → Team → Access). A member whose team doc has an
+    // `access` list gets exactly what it names ('sales.view', 'payments.delete' …, see
+    // src/lib/access.js). Members without the list are "standard staff" and keep the older
+    // shop-wide switches (settings/shop.staffPerms) exactly as before.
+    function myTeam(s) {
+      return get(teamPath(s)).data;
+    }
+
+    function custom(s) {
+      return myTeam(s).get('access', null) is list;
+    }
+
+    function standard(s) {
+      return member(s) && !custom(s);
+    }
+
+    // owner, or a per-person member allowed any of these
+    function grant(s, keys) {
+      return owner(s) || (member(s) && custom(s) && myTeam(s).access.hasAny(keys));
+    }
+
+    // owner, or standard staff whose shop-wide permission p is switched on
     function can(s, p) {
       return owner(s)
-        || (member(s)
+        || (standard(s)
             && get(/databases/$(database)/documents/shops/$(s)/settings/shop).data.get('staffPerms', {}).get(p, false) == true);
+    }
+
+    // business records: standard staff may create / update (as before), delete needs deleteRecords
+    function stdWrite(s) {
+      return standard(s);
+    }
+
+    function stdDelete(s) {
+      return can(s, 'deleteRecords');
     }
 
     // ---- the person's own pointer to their shop, and their screen preferences
@@ -149,8 +179,9 @@ service cloud.firestore {
       match /settings/shop {
         allow read: if member(s) || superAdmin();
         // staff may only move the device SN counter forward (happens on every purchase)
-        allow create: if can(s, 'editSettings') || (member(s) && request.resource.data.keys().hasOnly(['snNext']));
-        allow update: if can(s, 'editSettings')
+        allow create: if can(s, 'editSettings') || grant(s, ['settings.edit'])
+          || (member(s) && request.resource.data.keys().hasOnly(['snNext']));
+        allow update: if can(s, 'editSettings') || grant(s, ['settings.edit'])
           || (member(s) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['snNext']));
         allow delete: if false;
       }
@@ -166,27 +197,125 @@ service cloud.firestore {
 
       // ---- stock audits: anyone on the team can clean up an expired one
       match /audits/{id} {
-        allow read: if member(s) || superAdmin();
-        allow create, update: if member(s);
-        allow delete: if can(s, 'deleteRecords') || (member(s) && resource.data.expireAt < request.time);
+        allow read: if superAdmin() || standard(s) || grant(s, ['audit.view']);
+        allow create, update: if stdWrite(s) || grant(s, ['audit.add']);
+        allow delete: if stdDelete(s) || grant(s, ['audit.delete']) || (member(s) && resource.data.expireAt < request.time);
       }
 
       // ---- activity log: written by the app, never edited
       match /activity/{id} {
-        allow read: if can(s, 'reports') || superAdmin();
+        allow read: if can(s, 'reports') || grant(s, ['activity.view']) || superAdmin();
         allow create: if member(s) && request.resource.data.by == myKey();
         allow update: if false;
         allow delete: if owner(s) || (member(s) && resource.data.expireAt < request.time);
       }
 
-      // ---- all business data of the shop
+      // ---- business data. Each list names the per-person permissions whose screens write
+      // that record (a sale also marks its phones sold and saves its payment, and so on).
+      match /sales/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s) || grant(s, ['sales.add']);
+        allow update: if stdWrite(s) || grant(s, ['sales.edit', 'purchases.edit', 'repairs.edit', 'repairs.delete']);
+        allow delete: if stdDelete(s) || grant(s, ['sales.delete']);
+      }
+
+      match /purchases/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s) || grant(s, ['purchases.add']);
+        allow update: if stdWrite(s) || grant(s, ['purchases.edit', 'stock.delete']);
+        allow delete: if stdDelete(s) || grant(s, ['purchases.delete']);
+      }
+
+      match /returns/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s) || grant(s, ['returns.add']);
+        allow update: if stdWrite(s) || grant(s, ['returns.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['returns.delete']);
+      }
+
+      match /devices/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s) || grant(s, ['purchases.add', 'purchases.edit']);
+        allow update: if stdWrite(s)
+          || grant(s, ['sales.add', 'sales.edit', 'sales.delete', 'purchases.edit', 'returns.add', 'returns.delete',
+                       'repairs.add', 'repairs.edit', 'repairs.delete', 'stock.edit'])
+          // printing labels gives an old phone its first SN
+          || (member(s) && resource.data.get('sn', '') == ''
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sn', 'updatedAt', 'updatedBy']));
+        allow delete: if stdDelete(s) || grant(s, ['purchases.delete', 'purchases.edit', 'stock.delete']);
+      }
+
+      match /repairs/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s) || grant(s, ['repairs.add', 'purchases.add', 'purchases.edit']);
+        allow update: if stdWrite(s) || grant(s, ['repairs.edit', 'purchases.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['repairs.delete', 'purchases.delete', 'purchases.edit', 'stock.delete']);
+      }
+
+      match /payments/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s)
+          || grant(s, ['payments.add', 'sales.add', 'sales.edit', 'purchases.add', 'purchases.edit', 'returns.add', 'returns.edit', 'repairs.edit']);
+        allow update: if stdWrite(s)
+          || grant(s, ['payments.edit', 'sales.edit', 'purchases.edit', 'returns.edit', 'repairs.edit']);
+        allow delete: if stdDelete(s)
+          || grant(s, ['payments.delete', 'sales.delete', 'purchases.delete', 'purchases.edit', 'returns.delete', 'repairs.delete']);
+      }
+
+      match /expenses/{id} {
+        allow read: if superAdmin() || standard(s) || grant(s, ['expenses.view', 'banks.view', 'reports.view', 'profit.view']);
+        allow create: if stdWrite(s) || grant(s, ['expenses.add']);
+        allow update: if stdWrite(s) || grant(s, ['expenses.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['expenses.delete']);
+      }
+
+      match /banks/{id} {
+        allow read: if superAdmin() || standard(s)
+          || grant(s, ['banks.view', 'payments.view', 'payments.add', 'payments.edit', 'expenses.view', 'expenses.add', 'expenses.edit',
+                       'sales.add', 'sales.edit', 'purchases.add', 'purchases.edit', 'returns.add', 'returns.edit', 'repairs.add', 'repairs.edit']);
+        allow create: if stdWrite(s) || grant(s, ['banks.add']);
+        allow update: if stdWrite(s) || grant(s, ['banks.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['banks.delete']);
+      }
+
+      match /parties/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s) || grant(s, ['parties.add']);
+        allow update: if stdWrite(s) || grant(s, ['parties.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['parties.delete']);
+      }
+
+      match /accessories/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create: if stdWrite(s) || grant(s, ['accessories.add']);
+        allow update: if stdWrite(s) || grant(s, ['accessories.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['accessories.delete']);
+      }
+
+      match /stockAdjustments/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create, update: if stdWrite(s) || grant(s, ['accessories.add', 'accessories.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['accessories.delete']);
+      }
+
+      // ID proofs and photos saved with bills
+      match /attachments/{id} {
+        allow read: if member(s) || superAdmin();
+        allow create, update: if stdWrite(s) || grant(s, ['sales.add', 'sales.edit', 'purchases.add', 'purchases.edit']);
+        allow delete: if stdDelete(s) || grant(s, ['sales.edit', 'sales.delete', 'purchases.edit', 'purchases.delete']);
+      }
+
+      // ---- any other record of the shop: as before for owners and standard staff
       match /{coll}/{id} {
         allow read: if (member(s) || superAdmin())
-          && !(coll in ['team', 'settings', 'audits', 'activity']);
-        allow create, update: if member(s)
-          && !(coll in ['team', 'settings', 'audits', 'activity']);
-        allow delete: if can(s, 'deleteRecords')
-          && !(coll in ['team', 'settings', 'audits', 'activity']);
+          && !(coll in ['team', 'settings', 'audits', 'activity', 'sales', 'purchases', 'returns', 'devices', 'repairs', 'payments',
+                        'expenses', 'banks', 'parties', 'accessories', 'stockAdjustments', 'attachments']);
+        allow create, update: if stdWrite(s)
+          && !(coll in ['team', 'settings', 'audits', 'activity', 'sales', 'purchases', 'returns', 'devices', 'repairs', 'payments',
+                        'expenses', 'banks', 'parties', 'accessories', 'stockAdjustments', 'attachments']);
+        allow delete: if stdDelete(s)
+          && !(coll in ['team', 'settings', 'audits', 'activity', 'sales', 'purchases', 'returns', 'devices', 'repairs', 'payments',
+                        'expenses', 'banks', 'parties', 'accessories', 'stockAdjustments', 'attachments']);
       }
     }
   }

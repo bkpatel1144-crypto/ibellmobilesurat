@@ -80,33 +80,33 @@ function SignedIn() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
-            <Route path="sales" element={<Sales />} />
-            <Route path="sales/new" element={<SaleNew />} />
-            <Route path="sales/:id" element={<SaleView />} />
-            <Route path="purchases" element={<Purchases />} />
-            <Route path="purchases/new" element={<PurchaseNew />} />
-            <Route path="purchases/:id" element={<PurchaseView />} />
-            <Route path="purchases/:id/edit" element={<PurchaseNew />} />
-            <Route path="returns" element={<Returns />} />
-            <Route path="returns/new" element={<ReturnNew />} />
-            <Route path="returns/:id" element={<ReturnView />} />
-            <Route path="returns/:id/edit" element={<ReturnNew />} />
-            <Route path="stock" element={<Stock />} />
-            <Route path="accessories" element={<Accessories />} />
-            <Route path="accessories/:id" element={<AccessoryView />} />
-            <Route path="repairs" element={<Repairs />} />
-            <Route path="audit" element={<Audit />} />
-            <Route path="audit/:id" element={<Audit />} />
-            <Route path="parties" element={<Parties />} />
-            <Route path="parties/:id" element={<PartyView />} />
-            <Route path="analysis" element={<Guard perm="reports" title="Analysis"><Analysis /></Guard>} />
-            <Route path="gst" element={<Guard perm="reports" title="GST Report"><Gst /></Guard>} />
-            <Route path="activity" element={<Guard perm="reports" title="Activity log"><Activity /></Guard>} />
-            <Route path="timeline" element={<Timeline />} />
-            <Route path="timeline/:imei" element={<Timeline />} />
-            <Route path="banks" element={<Guard perm="banks" title="Banks"><Banks /></Guard>} />
-            <Route path="payments" element={<Guard perm="banks" title="Payments"><Payments /></Guard>} />
-            <Route path="expenses" element={<Expenses />} />
+            <Route path="sales" element={<Guard perm="sales.view" title="Sales"><Sales /></Guard>} />
+            <Route path="sales/new" element={<Guard perm="sales.add" title="New sale"><SaleNew /></Guard>} />
+            <Route path="sales/:id" element={<Guard perm="sales.view" title="Sale"><SaleView /></Guard>} />
+            <Route path="purchases" element={<Guard perm="purchases.view" title="Purchases"><Purchases /></Guard>} />
+            <Route path="purchases/new" element={<Guard perm="purchases.add" title="New purchase"><PurchaseNew /></Guard>} />
+            <Route path="purchases/:id" element={<Guard perm="purchases.view" title="Purchase"><PurchaseView /></Guard>} />
+            <Route path="purchases/:id/edit" element={<Guard perm="purchases.edit" title="Edit purchase"><PurchaseNew /></Guard>} />
+            <Route path="returns" element={<Guard perm="returns.view" title="Returns"><Returns /></Guard>} />
+            <Route path="returns/new" element={<Guard perm="returns.add" title="New return"><ReturnNew /></Guard>} />
+            <Route path="returns/:id" element={<Guard perm="returns.view" title="Return"><ReturnView /></Guard>} />
+            <Route path="returns/:id/edit" element={<Guard perm="returns.edit" title="Edit return"><ReturnNew /></Guard>} />
+            <Route path="stock" element={<Guard perm="stock.view" title="Stock"><Stock /></Guard>} />
+            <Route path="accessories" element={<Guard perm="accessories.view" title="Accessories"><Accessories /></Guard>} />
+            <Route path="accessories/:id" element={<Guard perm="accessories.view" title="Accessory"><AccessoryView /></Guard>} />
+            <Route path="repairs" element={<Guard perm="repairs.view" title="Repairs"><Repairs /></Guard>} />
+            <Route path="audit" element={<Guard perm="audit.view" title="Stock audit"><Audit /></Guard>} />
+            <Route path="audit/:id" element={<Guard perm="audit.view" title="Stock audit"><Audit /></Guard>} />
+            <Route path="parties" element={<Guard perm="parties.view" title="Parties"><Parties /></Guard>} />
+            <Route path="parties/:id" element={<Guard perm="parties.view" title="Party"><PartyView /></Guard>} />
+            <Route path="analysis" element={<Guard perm="reports.view" title="Analysis"><Analysis /></Guard>} />
+            <Route path="gst" element={<Guard perm="reports.view" title="GST Report"><Gst /></Guard>} />
+            <Route path="activity" element={<Guard perm="activity.view" title="Activity log"><Activity /></Guard>} />
+            <Route path="timeline" element={<Guard perm="stock.view" title="IMEI timeline"><Timeline /></Guard>} />
+            <Route path="timeline/:imei" element={<Guard perm="stock.view" title="IMEI timeline"><Timeline /></Guard>} />
+            <Route path="banks" element={<Guard perm="banks.view" title="Banks"><Banks /></Guard>} />
+            <Route path="payments" element={<Guard perm="payments.view" title="Payments"><Payments /></Guard>} />
+            <Route path="expenses" element={<Guard perm="expenses.view" title="Expenses"><Expenses /></Guard>} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

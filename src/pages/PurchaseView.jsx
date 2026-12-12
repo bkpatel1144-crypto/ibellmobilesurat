@@ -22,7 +22,11 @@ import { money, num, round2, fmtDate, plain } from '../lib/format';
 export default function PurchaseView() {
   const { id } = useParams();
   const data = useData();
-  const canDelete = useData().can('deleteRecords');
+  const canDelete = useData().can('purchases.delete');
+  const canEdit = useData().can('purchases.edit');
+  const mayReturn = useData().can('returns.add');
+  const mayPay = useData().can('payments.add');
+  const mayRepair = useData().can('repairs.add');
   const { purchases, devices, repairs, payments, accounts, settings, returns } = data;
   const navigate = useNavigate();
   const toast = useToast();
@@ -93,15 +97,15 @@ export default function PurchaseView() {
               <Barcode size={16} /> {labelBusy ? '…' : 'Labels'}
             </button>
             <DocActions title={`Purchase ${p.purchaseNo}`} build={voucher} message={purchaseMessage(p, settings)} phone={data.parties.find((x) => x.id === p.partyId)?.phone} />
-            <Link className="btn" to={`/purchases/${p.id}/edit`}><Pencil size={16} /> Edit</Link>
+            {canEdit && <Link className="btn" to={`/purchases/${p.id}/edit`}><Pencil size={16} /> Edit</Link>}
             <MoreMenu
               items={[
                 { label: 'Download PDF', icon: FileText, onClick: () => voucher() },
-                { label: 'Return to supplier', icon: Redo2, to: `/returns/new?kind=purchase&bill=${p.id}`, hidden: !canReturn.size && !accBack },
+                { label: 'Return to supplier', icon: Redo2, to: `/returns/new?kind=purchase&bill=${p.id}`, hidden: !mayReturn || (!canReturn.size && !accBack) },
                 { label: 'Delete purchase', icon: Trash2, onClick: remove, danger: true, hidden: !canDelete },
               ]}
             />
-            {due < -0.004 && notes.length > 0 && (
+            {mayPay && due < -0.004 && notes.length > 0 && (
               <button
                 className="btn btn-primary"
                 onClick={() => {
@@ -112,7 +116,7 @@ export default function PurchaseView() {
                 <Wallet size={16} /> Receive refund
               </button>
             )}
-            {due > 0 && (
+            {mayPay && due > 0 && (
               <button
                 className="btn btn-primary"
                 onClick={() =>
@@ -138,7 +142,7 @@ export default function PurchaseView() {
           <section className="card card-lg">
             <div className="card-head">
               <h2>Accessories</h2>
-              {accBack && <Link className="btn btn-sm" to={`/returns/new?kind=purchase&bill=${p.id}`}><Redo2 size={15} /> Return to supplier</Link>}
+              {mayReturn && accBack && <Link className="btn btn-sm" to={`/returns/new?kind=purchase&bill=${p.id}`}><Redo2 size={15} /> Return to supplier</Link>}
             </div>
             <AccessoryLines doc={p} kind="purchase" returns={notes} />
           </section>
@@ -197,10 +201,10 @@ export default function PurchaseView() {
                         <Barcode size={15} /> Label
                       </button>
                     )}
-                    {d?.status === 'in_stock' && (
+                    {mayRepair && d?.status === 'in_stock' && (
                       <button className="btn btn-sm" onClick={() => setRepairDevice(d)}><Wrench size={15} /> Send to repair</button>
                     )}
-                    {canReturn.has(it.deviceId) && (
+                    {mayReturn && canReturn.has(it.deviceId) && (
                       <Link className="btn btn-sm" to={`/returns/new?kind=purchase&bill=${p.id}&device=${it.deviceId}`}><Redo2 size={15} /> Return to supplier</Link>
                     )}
                   </div>

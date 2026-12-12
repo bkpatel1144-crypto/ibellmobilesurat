@@ -10,8 +10,9 @@ import { money } from '../lib/format';
  *   onCreate(name)              optional "New accessory" entry
  *   inStockOnly                 sales: only items with stock
  */
-export default function AccessoryPicker({ onPick, onCreate, inStockOnly = false, placeholder = 'Scan barcode / serial, or search accessory…' }) {
-  const { accessories, accStock } = useData();
+export default function AccessoryPicker({ onPick, onCreate: create, inStockOnly = false, placeholder = 'Scan barcode / serial, or search accessory…' }) {
+  const { accessories, accStock, can } = useData();
+  const onCreate = can('accessories.add') ? create : null; // making a new accessory needs Add accessories
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const blur = useRef();

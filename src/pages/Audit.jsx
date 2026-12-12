@@ -88,7 +88,7 @@ function AuditHome() {
         title="Stock Audit"
         subtitle={`Scan every phone and accessory on the shelf · reports are kept ${AUDIT_KEEP_DAYS} days, then deleted automatically`}
         actions={
-          open ? (
+          !can('audit.add') ? null : open ? (
             <Link className="btn btn-primary" to={`/audit/${open.id}`}>
               <ScanBarcode size={16} /> Resume audit
             </Link>
@@ -132,7 +132,7 @@ function AuditHome() {
             <span className="muted small">Each report deletes itself {AUDIT_KEEP_DAYS} days after it is completed</span>
           </div>
           {history.length ? (
-            <HistoryTable rows={history} navigate={navigate} onDelete={can('deleteRecords') ? remove : null} />
+            <HistoryTable rows={history} navigate={navigate} onDelete={can('audit.delete') ? remove : null} />
           ) : (
             <Empty icon={ClipboardCheck} title="No audits yet">
               Start an audit, then scan the barcode label of every phone in the shop.
@@ -149,7 +149,8 @@ function AuditHome() {
 
 function AuditSession({ id }) {
   const data = useData();
-  const canDelete = useData().can('deleteRecords');
+  const canDelete = useData().can('audit.delete');
+  const mayScan = useData().can('audit.add');
   const { audits, devices, raw, settings } = data;
   const { user } = useAuth();
   const { me } = data;
@@ -172,6 +173,7 @@ function AuditSession({ id }) {
   const audit = audits.find((a) => a.id === id);
   const result = useMemo(() => (audit ? auditResult(audit, devices, raw.devices) : null), [audit, devices, raw.devices]);
   const live = audit?.status === 'in_progress';
+  const edit = live && mayScan; // view-only members see the audit but cannot scan or complete it
 
   useEffect(() => {
     if (live) input.current?.focus();
@@ -379,7 +381,7 @@ function AuditSession({ id }) {
           <>
             {canDelete && <button className="btn btn-danger" onClick={remove} aria-label="Delete audit"><Trash2 size={16} /></button>}
             {live ? (
-              <button className="btn btn-primary" onClick={finish} disabled={busy}>
+              edit && <button className="btn btn-primary" onClick={finish} disabled={busy}>
                 <Flag size={16} /> {busy ? 'Saving…' : 'Complete audit'}
               </button>
             ) : (
@@ -400,7 +402,7 @@ function AuditSession({ id }) {
           )}
         </div>
 
-        {live && (
+        {edit && (
           <section className="card card-lg">
             <div className="audit-progress" aria-hidden="true">
               <div style={{ width: `${pct}%` }} />
@@ -444,7 +446,7 @@ function AuditSession({ id }) {
             (result.missing.length ? (
               <AuditTable
                 rows={result.missing}
-                action={live ? (e) => (
+                action={edit ? (e) => (
                   <button className="btn btn-sm" onClick={() => markFound(e)} title="Label damaged? Mark it found by hand">
                     <Hand size={14} /> Mark found
                   </button>
@@ -462,7 +464,7 @@ function AuditSession({ id }) {
               <AuditTable
                 rows={[...result.found].sort((a, b) => (b.at || 0) - (a.at || 0))}
                 note={(e) => [e.manual && 'Checked by hand', e.at && new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ')}
-                action={live ? (e) => (
+                action={edit ? (e) => (
                   <button className="btn btn-sm btn-icon" onClick={() => undoFound(e)} aria-label="Undo scan" title="Undo scan">
                     <Undo2 size={14} />
                   </button>
@@ -474,12 +476,12 @@ function AuditSession({ id }) {
 
           {tab === 'extra' &&
             (result.extras.length ? (
-              <ExtrasTable rows={result.extras} live={live} onRemove={removeExtra} />
+              <ExtrasTable rows={result.extras} live={edit} onRemove={removeExtra} />
             ) : (
               <Empty icon={CircleCheck} title="No extra phones">Every scanned phone belongs to the stock.</Empty>
             ))}
 
-          {tab === 'acc' && <AccTable rows={accRows} live={live} onCount={(a, n) => setAuditAccCount(id, a.id, n).catch((err) => toast(err.message, 'error'))} />}
+          {tab === 'acc' && <AccTable rows={accRows} live={edit} onCount={(a, n) => setAuditAccCount(id, a.id, n).catch((err) => toast(err.message, 'error'))} />}
 
           {tab === 'sold' && (
             <AuditTable rows={result.soldDuring} note={(e) => (e.status === 'sold' ? `Sold${e.ref ? ` · ${e.ref}` : ''}` : e.status === 'in_repair' ? 'Sent to repair' : e.status === 'returned' ? 'Returned to supplier' : e.status)} />

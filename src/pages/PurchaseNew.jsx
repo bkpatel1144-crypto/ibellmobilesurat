@@ -56,7 +56,8 @@ function PurchaseForm({ editId }) {
   const toast = useToast();
   const navigate = useNavigate();
   const editing = Boolean(editId);
-  const canDelete = data.can('deleteRecords');
+  // dropping a saved phone from the bill deletes it: standard staff need Delete, per-person access needs Edit purchases
+  const canDelete = data.me.custom ? data.can('purchases.edit') : data.can('purchases.delete');
   const original = editing ? data.raw.purchases.find((p) => p.id === editId) : null; // what is saved
   const shown = editing ? purchases.find((p) => p.id === editId) : null; // what this user may see
   const rawDevices = useMemo(() => new Map(data.raw.devices.map((d) => [d.id, d])), [data.raw.devices]);

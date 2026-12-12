@@ -3550,3 +3550,8 @@ button.chip:focus-visible,
     white-space: nowrap;
   }
 }
+
+/* ============ Team access grid ============ */
+.access-grid th.center,
+.access-grid td.center { text-align: center; width: 72px; }
+.access-check { width: 18px; height: 18px; accent-color: var(--color-primary); cursor: pointer; }

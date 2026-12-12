@@ -62,7 +62,7 @@ export default function PaymentFields({ mode, accountId, onChange, modeLabel = '
           ) : (
             <span className="input muted" style={{ display: 'flex', alignItems: 'center' }}>No bank account yet</span>
           )}
-          {mode !== 'Cash' && (
+          {mode !== 'Cash' && data.can('banks.add') && (
             <button type="button" className={`btn btn-sm ${banks.length ? 'btn-icon' : 'btn-primary'}`} title="Add a bank account" aria-label="Add a bank account" onClick={() => setAdding(true)}>
               <Plus size={15} />{!banks.length && ' Add bank'}
             </button>

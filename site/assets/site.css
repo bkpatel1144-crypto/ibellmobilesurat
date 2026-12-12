@@ -425,3 +425,15 @@ a.card:hover .more .ic { transform: translateX(3px); }
   .hero-in { max-width: 1200px; }
   .hero::after { width: min(1600px, 90vw); }
 }
+
+/* access table on the staff roles page: scrolls sideways on narrow phones */
+.table-wrap { max-width: 980px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-wrap table { min-width: 620px; background: var(--bg, #fff); border-radius: 14px; }
+.table-wrap th[scope="row"] { font-weight: 600; color: var(--ink); white-space: nowrap; }
+@media (max-width: 640px) {
+  .table-wrap table { min-width: 0; }
+  .table-wrap thead { display: none; }
+  .table-wrap tr { display: block; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .table-wrap th[scope="row"], .table-wrap td { display: block; border: 0; padding: 2px 0; white-space: normal; }
+  .table-wrap td:nth-child(2) { color: var(--ink-3, #6b7280); font-size: 14px; }
+}

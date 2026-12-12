@@ -3,11 +3,12 @@
 // by firestore.rules, so hiding a button is never the only protection.
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, deleteDoc, updateDoc, deleteField, serverTimestamp } from 'firebase/firestore';
 import { app, db, auth } from '../firebase';
 import { logActivity } from './db';
 import { shopDoc, shopId } from './tenant';
 import { writeInvite, deleteInvite } from './saas';
+import { normalizeAccess, presetOf } from './access';
 
 export const PERMS = [
   { key: 'deleteRecords', label: 'Delete records', desc: 'Delete bills, purchases, payments, expenses, parties, bank accounts and audits.' },
@@ -31,9 +32,27 @@ export async function saveMember({ email, name, role, active = true }, { log = t
   if (log) logActivity({ action: 'update', entity: 'team', refNo: id, note: `${role}${active ? '' : ' · blocked'}` });
 }
 
+/**
+ * Per-person access (lib/access.js). access = list of 'module.action' keys, or null for
+ * "standard staff" (the shop-wide switches). preset = the preset it came from, or 'custom'.
+ */
+export async function saveAccess(email, access, preset = 'custom') {
+  const id = emailKey(email);
+  const by = auth?.currentUser?.email || auth?.currentUser?.phoneNumber || '';
+  if (access === null) {
+    await updateDoc(shopDoc('team', id), { access: deleteField(), preset: deleteField(), updatedAt: serverTimestamp(), updatedBy: by });
+    logActivity({ action: 'update', entity: 'team', refNo: id, note: 'Access: standard staff' });
+    return;
+  }
+  const list = normalizeAccess(access);
+  await updateDoc(shopDoc('team', id), { access: list, preset: preset || 'custom', updatedAt: serverTimestamp(), updatedBy: by });
+  logActivity({ action: 'update', entity: 'team', refNo: id, note: `Access: ${presetOf(preset)?.label || 'custom'} (${list.length} permissions)` });
+}
+
 /** Adds someone to the shop's team and leaves an invite so they find this shop at first sign-in. */
-export async function inviteMember({ key, name, role, shopName }) {
+export async function inviteMember({ key, name, role, shopName, access = null, preset = '' }) {
   await saveMember({ email: key, name, role, active: true });
+  if (role !== 'owner' && access) await saveAccess(key, access, preset);
   await writeInvite(key, { shopId: shopId(), shopName, role });
 }
 

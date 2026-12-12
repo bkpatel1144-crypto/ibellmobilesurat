@@ -18,7 +18,8 @@ import { accLines } from '../lib/accessories';
 export default function Stock() {
   const data = useData();
   const { devices, settings, can } = data;
-  const canDelete = can('deleteRecords');
+  const canDelete = can('stock.delete');
+  const maySell = can('sales.add');
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
   const showCost = can('viewProfit');
@@ -127,9 +128,11 @@ export default function Stock() {
         title="Stock"
         subtitle="Every device you have bought"
         actions={
-          <Link to="/purchases/new" className="btn btn-primary">
-            <Plus size={16} /> Add stock
-          </Link>
+          can('purchases.add') && (
+            <Link to="/purchases/new" className="btn btn-primary">
+              <Plus size={16} /> Add stock
+            </Link>
+          )
         }
       />
       <div className="stack">
@@ -186,9 +189,11 @@ export default function Stock() {
               <div className="row" style={{ gap: 8, marginLeft: 'auto' }}>
                 <button className="btn btn-sm" onClick={() => setPicked(new Set())}>Clear</button>
                 <button className="btn btn-sm" disabled={labelBusy} onClick={() => printLabelsFor(pickedRows)}><Barcode size={15} /> Labels</button>
-                <button className="btn btn-sm btn-primary" onClick={() => navigate(`/sales/new?devices=${pickedRows.map((d) => d.id).join(',')}`)}>
-                  <ShoppingCart size={15} /> Sell {pickedRows.length} together
-                </button>
+                {maySell && (
+                  <button className="btn btn-sm btn-primary" onClick={() => navigate(`/sales/new?devices=${pickedRows.map((d) => d.id).join(',')}`)}>
+                    <ShoppingCart size={15} /> Sell {pickedRows.length} together
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -256,19 +261,19 @@ export default function Stock() {
                       </td>
                       <td className="actions">
                         <RowActions
-                          onEdit={() => setEditing(d)}
+                          onEdit={can('stock.edit') ? () => setEditing(d) : null}
                           onDelete={canDelete && d.status === 'in_stock' ? () => remove(d) : null}
                           editLabel="Edit device"
                           deleteLabel="Delete device"
                           more={[
-                            { label: 'Send to repair', icon: Wrench, onClick: () => setRepairDevice(d), hidden: d.status !== 'in_stock' },
-                            { label: 'Return to supplier', icon: Redo2, to: `/returns/new?kind=purchase&bill=${d.purchaseId}&device=${d.id}`, hidden: d.status !== 'in_stock' },
-                            { label: 'Sales return', icon: Undo2, to: `/returns/new?kind=sale&bill=${d.saleId}&device=${d.id}`, hidden: d.status !== 'sold' },
+                            { label: 'Send to repair', icon: Wrench, onClick: () => setRepairDevice(d), hidden: d.status !== 'in_stock' || !can('repairs.add') },
+                            { label: 'Return to supplier', icon: Redo2, to: `/returns/new?kind=purchase&bill=${d.purchaseId}&device=${d.id}`, hidden: d.status !== 'in_stock' || !can('returns.add') },
+                            { label: 'Sales return', icon: Undo2, to: `/returns/new?kind=sale&bill=${d.saleId}&device=${d.id}`, hidden: d.status !== 'sold' || !can('returns.add') },
                             { label: 'Print label', icon: Barcode, onClick: () => printLabelsFor([d]), disabled: labelBusy },
                             { label: 'IMEI timeline', icon: History, to: `/timeline/${d.imei}` },
                           ]}
                         >
-                          {d.status === 'in_stock' && (
+                          {maySell && d.status === 'in_stock' && (
                             <button className="btn btn-sm btn-primary" onClick={() => navigate(`/sales/new?device=${d.id}`)} title="Sell">
                               <ShoppingCart size={14} /> Sell
                             </button>

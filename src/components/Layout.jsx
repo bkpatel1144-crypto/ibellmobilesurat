@@ -28,6 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
 import { useToast } from '../context/ToastContext';
 import PasskeyModal from './PasskeyModal';
+import { presetOf } from '../lib/access';
 import { SkeletonPage, useScrolled } from './ui';
 
 const NAV = [
@@ -35,36 +36,36 @@ const NAV = [
     label: 'Overview',
     items: [
       { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-      { to: '/analysis', label: 'Analysis', icon: ChartColumn, perm: 'reports' },
+      { to: '/analysis', label: 'Analysis', icon: ChartColumn, perm: 'reports.view' },
     ],
   },
   {
     label: 'Trade',
     items: [
-      { to: '/sales', label: 'Sales', icon: ShoppingCart },
-      { to: '/purchases', label: 'Purchases', icon: ShoppingBag },
-      { to: '/returns', label: 'Returns', icon: Undo2 },
-      { to: '/stock', label: 'Stock', icon: Boxes },
-      { to: '/accessories', label: 'Accessories', icon: Headphones },
-      { to: '/audit', label: 'Stock Audit', icon: ClipboardCheck },
-      { to: '/repairs', label: 'Repairs', icon: Wrench },
-      { to: '/timeline', label: 'IMEI Timeline', icon: History },
+      { to: '/sales', label: 'Sales', icon: ShoppingCart, perm: 'sales.view' },
+      { to: '/purchases', label: 'Purchases', icon: ShoppingBag, perm: 'purchases.view' },
+      { to: '/returns', label: 'Returns', icon: Undo2, perm: 'returns.view' },
+      { to: '/stock', label: 'Stock', icon: Boxes, perm: 'stock.view' },
+      { to: '/accessories', label: 'Accessories', icon: Headphones, perm: 'accessories.view' },
+      { to: '/audit', label: 'Stock Audit', icon: ClipboardCheck, perm: 'audit.view' },
+      { to: '/repairs', label: 'Repairs', icon: Wrench, perm: 'repairs.view' },
+      { to: '/timeline', label: 'IMEI Timeline', icon: History, perm: 'stock.view' },
     ],
   },
   {
     label: 'Accounts',
     items: [
-      { to: '/parties', label: 'Parties', icon: Users },
-      { to: '/payments', label: 'Payments', icon: Wallet, perm: 'banks' },
-      { to: '/banks', label: 'Banks', icon: Landmark, perm: 'banks' },
-      { to: '/expenses', label: 'Expenses', icon: Receipt },
-      { to: '/gst', label: 'GST Report', icon: BadgePercent, perm: 'reports' },
+      { to: '/parties', label: 'Parties', icon: Users, perm: 'parties.view' },
+      { to: '/payments', label: 'Payments', icon: Wallet, perm: 'payments.view' },
+      { to: '/banks', label: 'Banks', icon: Landmark, perm: 'banks.view' },
+      { to: '/expenses', label: 'Expenses', icon: Receipt, perm: 'expenses.view' },
+      { to: '/gst', label: 'GST Report', icon: BadgePercent, perm: 'reports.view' },
     ],
   },
   {
     label: 'Shop',
     items: [
-      { to: '/activity', label: 'Activity Log', icon: ScrollText, perm: 'reports' },
+      { to: '/activity', label: 'Activity Log', icon: ScrollText, perm: 'activity.view' },
       { to: '/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -159,7 +160,7 @@ export default function Layout() {
             <span className="avatar" aria-hidden="true">{(user?.displayName || user?.email || '?').charAt(0)}</span>
             <div className="sidebar-user">
               <div style={{ fontWeight: 600 }}>{me.name || 'Signed in'}</div>
-              <div className="muted xs">{me.isOwner ? 'Owner' : 'Staff'} · {user?.email}</div>
+              <div className="muted xs">{me.isOwner ? 'Owner' : presetOf(me.preset)?.label || (me.custom ? 'Custom access' : 'Staff')} · {user?.email || user?.phoneNumber}</div>
             </div>
             {privacy.enabled && privacy.unlocked && (
               <button

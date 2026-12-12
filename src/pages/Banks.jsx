@@ -14,7 +14,7 @@ import { money, fmtDate, inRange, round2 } from '../lib/format';
 
 export default function Banks() {
   const data = useData();
-  const canDelete = useData().can('deleteRecords');
+  const canDelete = useData().can('banks.delete');
   const { accounts, settings } = data;
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
@@ -85,8 +85,8 @@ export default function Banks() {
         subtitle={`Total balance ${money(total)}`}
         actions={
           <>
-            <button className="btn" onClick={() => setTransfer(true)}><ArrowLeftRight size={16} /> Transfer</button>
-            <button className="btn btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add account</button>
+            {data.can('payments.add') && <button className="btn" onClick={() => setTransfer(true)}><ArrowLeftRight size={16} /> Transfer</button>}
+            {data.can('banks.add') && <button className="btn btn-primary" onClick={() => setEditing({})}><Plus size={16} /> Add account</button>}
           </>
         }
       />
@@ -122,7 +122,7 @@ export default function Banks() {
               </p>
             </div>
             <div className="row" style={{ gap: 8 }}>
-              {(!account.isCash || data.can('editSettings')) && (
+              {(account.isCash ? data.can('settings.edit') : data.can('banks.edit')) && (
                 <button className="btn btn-sm" onClick={() => setEditing(account)}><Pencil size={14} /> Edit</button>
               )}
               {!account.isCash && canDelete && (

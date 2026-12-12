@@ -18,7 +18,7 @@ import { accMatches, billItemsText, billItemNames, billUnits, lineQty, accLines 
 export default function Purchases() {
   const data = useData();
   const { purchases, settings, devices } = data;
-  const canDelete = data.can('deleteRecords');
+  const canDelete = data.can('purchases.delete');
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
   const soldIds = useMemo(() => new Set(devices.filter((d) => d.status === 'sold' || d.status === 'returned').map((d) => d.id)), [devices]);
@@ -121,9 +121,11 @@ export default function Purchases() {
         title="Purchases"
         subtitle={`${rows.length} purchase(s) · ${tot.devices} item(s) · ${money(tot.total)}`}
         actions={
-          <Link to="/purchases/new" className="btn btn-primary">
-            <Plus size={16} /> New Purchase
-          </Link>
+          data.can('purchases.add') && (
+            <Link to="/purchases/new" className="btn btn-primary">
+              <Plus size={16} /> New Purchase
+            </Link>
+          )
         }
       />
       <section className="card card-lg">
@@ -184,7 +186,7 @@ export default function Purchases() {
                             message: purchaseMessage(p, settings),
                             phone: data.parties.find((x) => x.id === p.partyId)?.phone,
                           }}
-                          onEdit={() => navigate(`/purchases/${p.id}/edit`)}
+                          onEdit={data.can('purchases.edit') ? () => navigate(`/purchases/${p.id}/edit`) : null}
                           onDelete={canDelete && !p.items.some((i) => soldIds.has(i.deviceId)) ? () => remove(p) : null}
                           editLabel={`Edit ${p.purchaseNo}`}
                           deleteLabel={`Delete ${p.purchaseNo}`}
@@ -211,7 +213,7 @@ export default function Purchases() {
           <Empty
             icon={ShoppingBag}
             title="No purchases in this period"
-            action={<Link to="/purchases/new" className="btn btn-primary"><Plus size={16} /> New Purchase</Link>}
+            action={data.can('purchases.add') && <Link to="/purchases/new" className="btn btn-primary"><Plus size={16} /> New Purchase</Link>}
           />
         )}
       </section>

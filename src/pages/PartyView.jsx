@@ -32,7 +32,8 @@ function BillStatus({ bill, sale }) {
 export default function PartyView() {
   const { id } = useParams();
   const data = useData();
-  const canDelete = useData().can('deleteRecords');
+  const canDelete = useData().can('parties.delete');
+  const mayPay = useData().can('payments.add');
   const { parties, sales, purchases, devices, settings } = data;
   const showProfit = data.can('viewProfit');
   const navigate = useNavigate();
@@ -179,14 +180,18 @@ export default function PartyView() {
         }
         actions={
           <>
-            <button className="btn" onClick={() => setEditing(true)} aria-label="Edit party"><Pencil size={16} /> Edit</button>
+            {data.can('parties.edit') && <button className="btn" onClick={() => setEditing(true)} aria-label="Edit party"><Pencil size={16} /> Edit</button>}
             <MoreMenu items={[{ label: 'Delete party', icon: Trash2, onClick: remove, danger: true, hidden: !canDelete }]} />
-            <button className="btn" onClick={() => setPayPreset({ direction: 'out', partyId: party.id, partyName: party.name, amount: bal < 0 ? -bal : '' })}>
-              <ArrowUpRight size={16} /> Pay
-            </button>
-            <button className="btn btn-primary" onClick={() => setPayPreset({ direction: 'in', partyId: party.id, partyName: party.name, amount: bal > 0 ? bal : '' })}>
-              <ArrowDownLeft size={16} /> Receive
-            </button>
+            {mayPay && (
+              <button className="btn" onClick={() => setPayPreset({ direction: 'out', partyId: party.id, partyName: party.name, amount: bal < 0 ? -bal : '' })}>
+                <ArrowUpRight size={16} /> Pay
+              </button>
+            )}
+            {mayPay && (
+              <button className="btn btn-primary" onClick={() => setPayPreset({ direction: 'in', partyId: party.id, partyName: party.name, amount: bal > 0 ? bal : '' })}>
+                <ArrowDownLeft size={16} /> Receive
+              </button>
+            )}
           </>
         }
       />

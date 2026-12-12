@@ -17,7 +17,7 @@ import { money, num } from '../lib/format';
 export default function Accessories() {
   const data = useData();
   const { accessories, accStock, settings, can } = data;
-  const canDelete = can('deleteRecords');
+  const canDelete = can('accessories.delete');
   const showCost = can('viewProfit');
   const toast = useToast();
   const navigate = useNavigate();
@@ -115,8 +115,8 @@ export default function Accessories() {
         subtitle="Chargers, cables, earphones, covers, glass… with serial numbers or counted"
         actions={
           <>
-            <button className="btn" onClick={() => setForm({ accessory: null })}><Plus size={16} /> New accessory</button>
-            <button className="btn btn-primary" onClick={() => navigate('/purchases/new?accessories=1')} title="Buy accessories from a party - same as a phone purchase"><PackagePlus size={16} /> Add stock</button>
+            {can('accessories.add') && <button className="btn" onClick={() => setForm({ accessory: null })}><Plus size={16} /> New accessory</button>}
+            {can('purchases.add') && <button className="btn btn-primary" onClick={() => navigate('/purchases/new?accessories=1')} title="Buy accessories from a party - same as a phone purchase"><PackagePlus size={16} /> Add stock</button>}
           </>
         }
       />
@@ -189,16 +189,16 @@ export default function Accessories() {
                           )}
                           <td className="actions">
                             <RowActions
-                              onEdit={() => setForm({ accessory: data.raw.accessories.find((x) => x.id === a.id) || a })}
+                              onEdit={can('accessories.edit') ? () => setForm({ accessory: data.raw.accessories.find((x) => x.id === a.id) || a }) : null}
                               onDelete={canDelete ? () => remove(a) : null}
                               editLabel="Edit accessory"
                               deleteLabel="Delete accessory"
                               more={[
-                                { label: 'Adjust stock', icon: SlidersHorizontal, onClick: () => setAdjust(a) },
+                                { label: 'Adjust stock', icon: SlidersHorizontal, onClick: () => setAdjust(a), hidden: !can('accessories.edit') },
                                 { label: 'Print labels', icon: Barcode, onClick: () => setLabels(a) },
                               ]}
                             >
-                              {st.qty > 0 && (
+                              {can('sales.add') && st.qty > 0 && (
                                 <button className="btn btn-sm btn-primary" onClick={() => navigate(`/sales/new?accessory=${a.id}`)} title="Sell">
                                   <ShoppingCart size={14} /> Sell
                                 </button>
@@ -217,7 +217,7 @@ export default function Accessories() {
             <Empty
               icon={Headphones}
               title={accessories.length ? 'Nothing matches' : 'No accessories yet'}
-              action={!accessories.length && <button className="btn btn-primary" onClick={() => setForm({ accessory: null })}><Plus size={16} /> New accessory</button>}
+              action={!accessories.length && can('accessories.add') && <button className="btn btn-primary" onClick={() => setForm({ accessory: null })}><Plus size={16} /> New accessory</button>}
             >
               {!accessories.length && 'Add stock the same way as phones: New Purchase → pick the party → add accessories. New items can be created right there.'}
             </Empty>

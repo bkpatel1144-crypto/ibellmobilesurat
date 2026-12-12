@@ -14,7 +14,7 @@ export const NAV = [
   ['Features', '/features'], ['IMEI billing', '/imei-billing-software'], ['Used phone purchase', '/second-hand-mobile-purchase'],
   ['GST billing', '/gst-billing-software-for-mobile-shop'], ['Stock & audit', '/mobile-shop-stock-management'],
   ['Accessories shops', '/mobile-accessories-billing'], ['Repair shops', '/mobile-repair-shop-software'],
-  ['Accounts & reports', '/mobile-shop-accounting-software'], ['Solutions', '/solutions'],
+  ['Accounts & reports', '/mobile-shop-accounting-software'], ['Staff access & roles', '/staff-roles-and-permissions'], ['Solutions', '/solutions'],
   ['Laptop & computer shops', '/laptop-shop-billing-software'], ['Electronics shops', '/electronics-shop-billing-software'],
   ['Pricing', '/pricing'], ['Guides', '/guides'], ['Download the app', '/download'], ['About', '/about'], ['Contact', '/contact'],
 ];
@@ -40,6 +40,7 @@ export const KEYWORDS = {
   '/mobile-accessories-billing': ['mobile accessories billing software', 'accessories shop billing', 'mobile accessories shop software', 'accessories stock app', 'charger earphone cover stock'],
   '/mobile-repair-shop-software': ['mobile repair shop software', 'phone repair cost tracking', 'mobile refurbish cost', 'repair shop billing app', 'mobile service centre software'],
   '/mobile-shop-accounting-software': ['mobile shop accounting software', 'mobile shop profit report', 'party ledger app', 'sales register and purchase register', 'mobile shop khata app', 'cash and bank book'],
+  '/staff-roles-and-permissions': ['billing software with staff permissions', 'staff roles in billing software', 'give CA access to billing software', 'user rights in billing software', 'employee access control for shop', 'mobile shop staff login'],
   // solutions
   '/secure-billing-software-for-mobile-shop': ['secure billing software for mobile shop', 'safe mobile shop software', 'secure IMEI billing app', 'secure GST billing software India', 'mobile shop data security'],
   '/refurbished-mobile-shop-software': ['refurbished mobile shop software', 'used phone dealer software', 'second hand mobile business software', 'refurbished phone inventory', 'pre-owned mobile billing'],

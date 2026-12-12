@@ -15,7 +15,7 @@ export default function PartyForm({ open, onClose, party, defaultType = 'both', 
   const [confirmDialog, confirm] = useConfirm();
   const data = useData();
   // A party with no bills, payments or repairs can be removed from here (#15).
-  const canRemove = Boolean(party?.id) && data.can('deleteRecords') && !partyInUse(party.id, data.raw);
+  const canRemove = Boolean(party?.id) && data.can('parties.delete') && !partyInUse(party.id, data.raw);
   const phoneErr = phoneProblem(f.phone);
   const gstinErr = gstinProblem(f.gstin);
 

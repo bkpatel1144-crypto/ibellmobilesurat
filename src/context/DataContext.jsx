@@ -7,7 +7,7 @@ import { savePasskeyHash, deleteAudit, logActivity } from '../lib/db';
 import { accountList } from '../lib/ledger';
 import { isExpired } from '../lib/audit';
 import { useAuth } from './AuthContext';
-import { STAFF_DEFAULTS } from '../lib/team';
+import { makeCan } from '../lib/access';
 import { memberKey } from '../lib/saas';
 import { WA_DEFAULTS } from '../lib/share';
 import { accessoryStock, accLines, cleanSerial, lineQty } from '../lib/accessories';
@@ -77,15 +77,22 @@ export function DataProvider({ children }) {
   // live listeners for every collection
   useEffect(() => {
     const onErr = (e) => setError(e);
+    const markLoaded = (name) => setLoaded((prev) => (prev.has(name) ? prev : new Set(prev).add(name)));
     const unsubs = COLLECTIONS.map((name) =>
       onSnapshot(
         shopCol(name),
         (snap) => {
           const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           setRaw((prev) => ({ ...prev, [name]: rows }));
-          setLoaded((prev) => (prev.has(name) ? prev : new Set(prev).add(name)));
+          markLoaded(name);
         },
-        onErr,
+        (e) => {
+          // a part of the shop this person may not open (per-person access): treat it as empty
+          if (e?.code === 'permission-denied' && name !== 'team') {
+            setRaw((prev) => ({ ...prev, [name]: [] }));
+            markLoaded(name);
+          } else onErr(e);
+        },
       ),
     );
     unsubs.push(
@@ -152,11 +159,15 @@ export function DataProvider({ children }) {
   const teamLoaded = loaded.has('team');
   // the shop's owner is put on the team at sign-up (lib/saas.js createShop)
   const role = meDoc?.role || 'staff';
-  const perms = useMemo(() => {
-    if (role === 'owner') return Object.fromEntries(Object.keys(STAFF_DEFAULTS).map((k) => [k, true]));
-    return { ...STAFF_DEFAULTS, ...(settings.staffPerms || {}) };
-  }, [role, settings.staffPerms]);
-  const can = useCallback((p) => Boolean(perms[p]), [perms]);
+  const access = meDoc?.access;
+  // can('sales.add'), can('payments.delete') … - owners can do everything (see lib/access.js).
+  // Nothing is allowed until this person's own team record has loaded, so someone with limited
+  // access never sees the full menu for a moment (the database enforces the same either way).
+  const meKnown = teamLoaded && Boolean(meDoc);
+  const can = useMemo(
+    () => (meKnown ? makeCan({ role, access, staffPerms: settings.staffPerms }) : () => false),
+    [meKnown, role, access, settings.staffPerms],
+  );
 
   // one "signed in" entry per browser session
   useEffect(() => {
@@ -178,7 +189,7 @@ export function DataProvider({ children }) {
     settleWith,
     settings,
     accounts,
-    me: { email: myEmail, name: meDoc?.name || user?.displayName || myEmail.split('@')[0], role, isOwner: role === 'owner' },
+    me: { email: myEmail, name: meDoc?.name || user?.displayName || myEmail.split('@')[0], role, isOwner: role === 'owner', custom: role !== 'owner' && Array.isArray(access), preset: meDoc?.preset || '', known: meKnown },
     can,
     ready: loaded.size === COLLECTIONS.length && settingsDoc !== null,
     error,

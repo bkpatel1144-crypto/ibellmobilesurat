@@ -229,6 +229,59 @@ export const FEATURES = [
     ],
     related: ['gst-billing-software-for-mobile-shop', 'imei-billing-software', 'mobile-repair-shop-software'],
   },
+  {
+    slug: 'staff-roles-and-permissions',
+    icon: 'user-check',
+    menu: 'Staff access & roles',
+    short: 'View, add, edit, delete per person',
+    title: 'Staff Roles & Permissions for Mobile Shop Billing | MobileShopBill',
+    description: 'Give each person only the access they need: a CA sees only sales and purchases, counter staff make bills, an employee only adds payments.',
+    h1: 'Give every person exactly the access they need',
+    lead: 'Your CA sees sale and purchase bills and nothing else. Your counter staff make bills but cannot delete them. An employee only records payments. You decide, person by person.',
+    shot: 'staff-access',
+    rows: [
+      {
+        title: 'View, add, edit and delete, for each part of the shop',
+        text: 'Open Settings → Team → Access for any staff member and tick what they may do in each area: sales bills, purchases, returns, phone stock, accessories, repairs, stock audit, parties, payments, expenses and bank & cash. Profit, reports, the activity log and shop settings have their own boxes too.',
+        ticks: ['Separate View, Add, Edit and Delete boxes', 'Ticking Add, Edit or Delete also turns on View', 'Change it any time; it applies at once, no new sign-in'],
+        shot: 'team-access',
+      },
+      {
+        title: 'They only see what you allowed',
+        text: 'A person with limited access gets a shorter menu and a dashboard with only their parts of the shop. Buttons they may not use, like Edit, Delete or Receive payment, are not shown, and pages outside their access say so.',
+        ticks: ['Menu and dashboard follow their access', 'No profit or purchase cost unless you allow it', 'Their name and access shown in the app'],
+        shot: 'payments-access',
+      },
+      {
+        title: 'Checked by the database, not only hidden on screen',
+        text: 'Every add, edit and delete is checked by the database’s security rules against that person’s access. Bank accounts, expenses, stock audits and the activity log cannot even be read without permission. Every change is still written to the activity log with the person’s name.',
+        ticks: ['Security rules check every save and delete', 'A person cannot change their own access', 'Only owners manage the team'],
+        shot: 'sales',
+      },
+    ],
+    table: {
+      title: 'Ready-made access: pick one, then change any box',
+      head: ['Ready-made access', 'Good for', 'What they can do'],
+      rows: [
+        ['CA – sales & purchases (view only)', 'Your CA or tax consultant', 'See sale and purchase bills. Cannot add, edit or delete anything.'],
+        ['Counter sales', 'Counter staff', 'Make sale bills and sales returns, take payments, add customers. No delete, no profit.'],
+        ['Payments only', 'An employee who collects or pays money', 'See the payment list, add payments and delete payments. Nothing else.'],
+        ['Accountant (view everything)', 'Your accountant', 'See all books, reports and profit. Cannot change anything.'],
+        ['Manager', 'A trusted manager', 'Everything except shop settings and the team.'],
+        ['Standard staff', 'Shops that want one rule for all staff', 'View and add everywhere; shop-wide switches decide delete, profit, reports, banks and settings.'],
+        ['Owner', 'You and partners', 'Everything, including the team and access.'],
+      ],
+    },
+    faq: [
+      ['Can I give my CA access to only sales and purchases?', 'Yes. Add your CA by Gmail or mobile number and choose “CA – sales & purchases (view only)”. They can open and read sale and purchase bills, but cannot add, edit or delete anything.'],
+      ['Can an employee only add and delete payments?', 'Yes. Choose “Payments only”. They see the payment list and can add or delete a payment, and nothing else in the shop.'],
+      ['Can I make my own combination?', 'Yes. Start from any ready-made access and tick or untick boxes. For example, sales view plus expenses add. It is saved as Custom for that person.'],
+      ['What happens to staff I added before?', 'Nothing changes for them. They stay “Standard staff” and keep using the shop-wide switches until you give them their own access.'],
+      ['Is it only hidden on screen?', 'No. Every add, edit and delete is checked by the database’s security rules against the person’s access, so a blocked action fails even outside the app.'],
+      ['Can I see what my staff changed?', 'Yes. The activity log records who created, edited or deleted each bill, payment and record, and when.'],
+    ],
+    related: ['mobile-shop-accounting-software', 'imei-billing-software', 'gst-billing-software-for-mobile-shop'],
+  },
 ];
 
 // ---------------------------------------------------------------- home
@@ -239,7 +292,7 @@ export const HOME = {
     ['What does it cost?', 'During launch every shop gets the full app on the launch plan, with no card needed. If we ever add paid plans, we will tell you well in advance, and your data stays yours.'],
     ['Does it work on mobile?', 'Yes. MobileShopBill runs in the browser on any Android phone, iPhone, tablet or computer. Nothing to install. Add it to your home screen for one-tap opening.'],
     ['How do I sign in?', 'With your Google account or your mobile number and an OTP. No passwords to remember.'],
-    ['Can my staff use it?', 'Yes. Add staff by their Gmail or mobile number. You choose what each person can do, like deleting bills, seeing profit or bank accounts, and every change is in the activity log.'],
+    ['Can my staff use it?', 'Yes. Add staff by their Gmail or mobile number and give each person only what they need: view, add, edit or delete, area by area. For example, your CA sees only sales and purchases. Every change is in the activity log.'],
     ['Is my data safe?', 'Each shop’s data is kept separate and only people you add can open it. Data is stored on Google Cloud (Firebase) in India, and the app keeps working on a weak connection.'],
     ['Can I move from another software or a register?', 'Yes. Add your current stock once as opening stock, add your parties with their opening balance, and start billing the same day.'],
   ],

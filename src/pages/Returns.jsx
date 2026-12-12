@@ -19,7 +19,7 @@ const REFUND_REF = { sale: 'saleReturn', purchase: 'purchaseReturn' };
 export default function Returns() {
   const data = useData();
   const { returns, payments, settings, can } = data;
-  const canDelete = can('deleteRecords');
+  const canDelete = can('returns.delete');
   const navigate = useNavigate();
   const toast = useToast();
   const [confirmDialog, confirm] = useConfirm();
@@ -129,10 +129,12 @@ export default function Returns() {
         title="Returns"
         subtitle="Sales returns (credit notes) and purchase returns (debit notes)"
         actions={
-          <>
-            <Link to="/returns/new?kind=purchase" className="btn"><Redo2 size={16} /> Return to supplier</Link>
-            <Link to="/returns/new?kind=sale" className="btn btn-primary"><Plus size={16} /> Sales return</Link>
-          </>
+          can('returns.add') && (
+            <>
+              <Link to="/returns/new?kind=purchase" className="btn"><Redo2 size={16} /> Return to supplier</Link>
+              <Link to="/returns/new?kind=sale" className="btn btn-primary"><Plus size={16} /> Sales return</Link>
+            </>
+          )
         }
       />
       <div className="stack">
@@ -204,7 +206,7 @@ export default function Returns() {
                           </td>
                           <td className="actions">
                             <RowActions
-                              onEdit={() => navigate(`/returns/${x.id}/edit`)}
+                              onEdit={can('returns.edit') ? () => navigate(`/returns/${x.id}/edit`) : null}
                               onDelete={canDelete ? () => remove(x) : null}
                               editLabel={`Edit ${x.returnNo}`}
                               deleteLabel={`Delete ${x.returnNo}`}
@@ -231,7 +233,7 @@ export default function Returns() {
               icon={Undo2}
               title={sale ? 'No sales returns in this period' : 'No purchase returns in this period'}
               action={
-                <Link to={`/returns/new?kind=${kind}`} className="btn btn-primary">
+                can('returns.add') && <Link to={`/returns/new?kind=${kind}`} className="btn btn-primary">
                   <Plus size={16} /> {sale ? 'Sales return' : 'Return to supplier'}
                 </Link>
               }

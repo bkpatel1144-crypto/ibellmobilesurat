@@ -22,7 +22,8 @@ export default function ReturnView() {
   const { id } = useParams();
   const data = useData();
   const { returns, payments, accounts, settings, devices, can } = data;
-  const canDelete = can('deleteRecords');
+  const canDelete = can('returns.delete');
+  const canEdit = can('returns.edit');
   const canProfit = can('viewProfit');
   const navigate = useNavigate();
   const toast = useToast();
@@ -115,14 +116,14 @@ export default function ReturnView() {
               message={returnMessage(n, settings, refunded)}
               phone={n.partyPhone || data.parties.find((x) => x.id === n.partyId)?.phone}
             />
-            <Link className="btn" to={`/returns/${n.id}/edit`}><Pencil size={16} /> Edit</Link>
+            {canEdit && <Link className="btn" to={`/returns/${n.id}/edit`}><Pencil size={16} /> Edit</Link>}
             <MoreMenu
               items={[
                 { label: 'Download PDF', icon: FileText, onClick: pdf, disabled: busy },
                 { label: 'Delete return', icon: Trash2, onClick: remove, danger: true, hidden: !canDelete },
               ]}
             />
-            {owed > 0.004 && n.partyId && (
+            {can('payments.add') && owed > 0.004 && n.partyId && (
               <button className="btn btn-primary" onClick={refundNow}>
                 <Wallet size={16} /> {sale ? 'Refund' : 'Receive refund'}
               </button>

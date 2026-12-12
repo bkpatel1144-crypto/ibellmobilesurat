@@ -21,7 +21,10 @@ import { money, num, round2, fmtDate, amountInWords } from '../lib/format';
 export default function SaleView() {
   const { id } = useParams();
   const data = useData();
-  const canDelete = useData().can('deleteRecords');
+  const canDelete = useData().can('sales.delete');
+  const canEdit = useData().can('sales.edit');
+  const mayReturn = useData().can('returns.add');
+  const mayPay = useData().can('payments.add');
   const { sales, payments, accounts, settings, privacy, returns, devices } = data;
   const canProfit = data.can('viewProfit');
   const navigate = useNavigate();
@@ -30,7 +33,7 @@ export default function SaleView() {
   const [payPreset, setPayPreset] = useState(null);
   const [busy, setBusy] = useState('');
   const [params, setParams] = useSearchParams();
-  const editing = params.get('edit') === '1';
+  const editing = params.get('edit') === '1' && canEdit;
   const setEditing = (on) => setParams(on ? { edit: '1' } : {}, { replace: true });
 
   const s = sales.find((x) => x.id === id);
@@ -108,16 +111,16 @@ export default function SaleView() {
               phone={s.customerPhone || data.parties.find((x) => x.id === s.partyId)?.phone}
             />
             <button className="btn" onClick={() => pdf('print')} disabled={Boolean(busy)}><Printer size={16} /> Print</button>
-            <button className="btn" onClick={() => setEditing(true)}><Pencil size={16} /> Edit</button>
+            {canEdit && <button className="btn" onClick={() => setEditing(true)}><Pencil size={16} /> Edit</button>}
             <MoreMenu
               items={[
                 { label: 'Download PDF', icon: Download, onClick: () => pdf('download') },
-                { label: 'Sales return', icon: Undo2, to: `/returns/new?kind=sale&bill=${s.id}`, hidden: !canReturn.size && !accBack },
+                { label: 'Sales return', icon: Undo2, to: `/returns/new?kind=sale&bill=${s.id}`, hidden: !mayReturn || (!canReturn.size && !accBack) },
                 { label: s.hidden ? 'Make visible' : 'Make private', icon: s.hidden ? Eye : EyeOff, onClick: togglePrivate, hidden: !privateOn },
                 { label: 'Delete bill', icon: Trash2, onClick: remove, danger: true, hidden: !canDelete },
               ]}
             />
-            {due < -0.004 && notes.length > 0 && (
+            {mayPay && due < -0.004 && notes.length > 0 && (
               <button
                 className="btn btn-primary"
                 onClick={() => {
@@ -128,7 +131,7 @@ export default function SaleView() {
                 <Wallet size={16} /> Refund
               </button>
             )}
-            {due > 0 && (
+            {mayPay && due > 0 && (
               <button
                 className="btn btn-primary"
                 onClick={() =>
@@ -192,7 +195,7 @@ export default function SaleView() {
                 </div>
                 <div className="row" style={{ marginTop: 12, gap: 8 }}>
                   <Link className="btn btn-sm" to={`/timeline/${it.imei}`}><History size={15} /> Timeline</Link>
-                  {canReturn.has(it.deviceId) && (
+                  {mayReturn && canReturn.has(it.deviceId) && (
                     <Link className="btn btn-sm" to={`/returns/new?kind=sale&bill=${s.id}&device=${it.deviceId}`}><Undo2 size={15} /> Return this phone</Link>
                   )}
                 </div>
@@ -205,7 +208,7 @@ export default function SaleView() {
             <div style={{ marginTop: s.items.length ? 20 : 0 }}>
               <div className="row-between" style={{ marginBottom: 8 }}>
                 <h2 style={{ fontSize: 16 }}>Accessories</h2>
-                {accBack && <Link className="btn btn-sm" to={`/returns/new?kind=sale&bill=${s.id}`}><Undo2 size={15} /> Return accessories</Link>}
+                {mayReturn && accBack && <Link className="btn btn-sm" to={`/returns/new?kind=sale&bill=${s.id}`}><Undo2 size={15} /> Return accessories</Link>}
               </div>
               <AccessoryLines doc={s} kind="sale" returns={notes} showCost={canProfit} />
             </div>

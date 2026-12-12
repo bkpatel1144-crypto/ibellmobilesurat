@@ -46,6 +46,9 @@ const ALT = {
   parties: 'Party ledger with customer and supplier balances',
   invoice: 'Bill with IMEI, warranty, cost and margin for a used phone',
   'mobile-dashboard': 'MobileShopBill on a phone',
+  'team-access': 'Access settings for a staff member with View, Add, Edit and Delete boxes for each part of the shop',
+  'staff-access': 'Dashboard of a CA who can only see sales and purchases',
+  'payments-access': 'Payments page of an employee who can only add and delete payments',
 };
 function img(name, { eager = false } = {}) {
   const [w, h] = name.startsWith('mobile-') ? SHOT_SIZE.mobile : SHOT_SIZE.desktop;
@@ -307,7 +310,7 @@ const SECURITY_POINTS = [
   ['lock-keyhole', 'Encrypted, always', 'Every bill, IMEI and payment travels over an encrypted connection and is stored encrypted.'],
   ['server', 'Stored in India', 'Your records live on Google Cloud (Firebase) servers in Mumbai, India.'],
   ['shield-check', 'Private to your shop', 'Security rules check every request. Only the people your shop adds can open your data.'],
-  ['user-check', 'You control your staff', 'Choose who can delete bills, see profit or open bank accounts. Remove a person in one tap.'],
+  ['user-check', 'You control your staff', 'Give each person only what they need: view, add, edit or delete, area by area. Remove a person in one tap.'],
   ['file-clock', 'Every change recorded', 'The activity log shows who created, edited or deleted what, and when.'],
   ['database-backup', 'Backup anytime', 'Download a full backup or export to Excel and PDF whenever you like. Your data is yours.'],
 ];
@@ -318,6 +321,7 @@ const SECURITY = `<section id="security"><div class="wrap"><div class="secure re
 const ticks = (list) => `<ul class="ticks">${list.map((t) => `<li>${icon('circle-check')}<span>${esc(t)}</span></li>`).join('')}</ul>`;
 const featureCard = (f, { cls = 'span-2', peek = false, dark = false } = {}) =>
   `<a class="card ${cls}${dark ? ' dark' : ''} reveal" href="/${f.slug}"><span class="badge-ic">${icon(f.icon)}</span><h3>${esc(f.menu)}</h3><p>${esc(f.description.split('. ')[0])}.</p>${peek ? `<div class="peek">${img(f.shot)}</div>` : `<span class="more">Learn more ${icon('arrow-right')}</span>`}</a>`;
+const tableBlock = (t) => `<section class="alt"><div class="wrap"><div class="sec-head reveal"><h2>${esc(t.title)}</h2></div><div class="prose table-wrap reveal"><table><thead><tr>${t.head.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${t.rows.map(([a, ...rest]) => `<tr><th scope="row">${esc(a)}</th>${rest.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div></section>`;
 const rowsBlock = (rows) => rows.map((r, i) => `<div class="row${i % 2 ? ' flip' : ''} reveal"><div class="txt"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p>${ticks(r.ticks)}</div>${frame(r.shot)}</div>`).join('');
 const F = Object.fromEntries([...FEATURES, ...SOLUTIONS].map((f) => [f.slug, f]));
 const itemListLd = (items, name) => ({ '@type': 'ItemList', ...(name ? { name } : {}), numberOfItems: items.length, itemListElement: items.map(([name, p], i) => ({ '@type': 'ListItem', position: i + 1, name, url: url(p) })) });
@@ -382,7 +386,7 @@ ${SECURITY}
       ${featureCard(acc, { cls: 'span-2 half' })}
       ${featureCard(rep, { cls: 'span-2 half' })}
       ${featureCard(accounts, { cls: 'span-2 half' })}
-      <div class="card span-2 half reveal"><span class="badge-ic">${icon('users')}</span><h3>Team &amp; roles</h3><p>Add staff by Gmail or mobile number. Choose who can delete bills, see profit or bank accounts. Every change is logged.</p></div>
+      <a class="card span-2 half reveal" href="/staff-roles-and-permissions"><span class="badge-ic">${icon('users')}</span><h3>Team &amp; roles</h3><p>Add staff by Gmail or mobile number and give each person only what they need: a CA sees bills, counter staff make bills, an employee adds payments.</p><span class="more">Learn more ${icon('arrow-right')}</span></a>
     </div>
   </div>
 </section>
@@ -432,6 +436,7 @@ for (const f of FEATURES) {
   </div>
 </section>
 <section><div class="wrap">${rowsBlock(f.rows)}</div></section>
+${f.table ? tableBlock(f.table) : ''}
 ${faqBlock(f.faq, `${esc(f.menu)}: common questions`)}
 <section class="alt"><div class="wrap"><div class="sec-head reveal"><span class="eyebrow">Related</span><h2>Works together with</h2></div><div class="bento">${f.related.map((s) => featureCard(F[s], { cls: 'span-2 half' })).join('')}</div></div></section>
 ${guideCards(f.slug)}
@@ -448,7 +453,6 @@ ${band()}
 <section class="phero"><div class="wrap">${crumbs(trail)}<h1>Everything a mobile shop needs, <span class="grad-text">in one app</span></h1><p class="lead">From buying a used phone at the counter to the month-end report for your CA.</p><div class="cta"><a class="btn btn-lg btn-brand" href="${APP}">Create your shop ${icon('arrow-right')}</a></div></div></section>
 <section style="padding-top:40px"><div class="wrap"><div class="bento">
 ${FEATURES.map((f, i) => featureCard(f, { cls: i < 2 ? 'span-3' : 'span-2 half', peek: i < 2 })).join('')}
-<div class="card span-2 half reveal"><span class="badge-ic">${icon('users')}</span><h3>Team &amp; roles</h3><p>Staff sign in with their own Gmail or mobile number. Owners choose permissions; an activity log shows who did what.</p></div>
 <div class="card span-3 reveal"><span class="badge-ic">${icon('wifi-off')}</span><h3>Keeps working on a weak connection</h3><p>Records are kept on the device too, so a slow or dropped connection does not stop billing. Everything syncs when you are back online.</p></div>
 <div class="card span-3 reveal"><span class="badge-ic">${icon('file-spreadsheet')}</span><h3>Excel &amp; PDF everywhere</h3><p>Sales and purchase registers, stock, ledgers and reports export to colour-coded Excel and print-ready PDF.</p></div>
 </div></div></section>
